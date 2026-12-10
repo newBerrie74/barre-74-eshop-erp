@@ -7,6 +7,8 @@ const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
 const bcrypt = require('bcryptjs');
 const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
 const { pool, initDb, getSettings, setSettings, money } = require('./db');
 const { assistantReply, draftReply } = require('./lib/ai');
 const paystack = require('./lib/paystack');
@@ -55,6 +57,49 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Product photo uploads: files picked on the admin's phone or laptop are
+// stored under public/uploads and served as /uploads/<file>. Only images
+// (JPG, PNG, WebP, GIF) up to 5MB are accepted. Note: on Render's free
+// tier the disk is ephemeral, so uploaded files are lost on redeploy or
+// restart; a durable store (for example Cloudinary) is the later upgrade.
+const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    },
+  }),
+  fileFilter: (req, file, cb) => {
+    const okTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    const okExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (okTypes.includes(file.mimetype) && okExts.includes(ext)) return cb(null, true);
+    cb(new Error('Only JPG, PNG, WebP or GIF images are accepted.'));
+  },
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+// Runs the single-file upload and turns a bad file into a plain message
+// instead of a crash, so the admin can pick another photo.
+function handleUpload(req, res, next) {
+  upload.single('image_file')(req, res, (err) => {
+    if (err) {
+      return res.status(400).send(
+        `Photo upload failed: ${err.message} <a href="/admin/inventory">Back to inventory</a>`
+      );
+    }
+    next();
+  });
+}
+// Best-effort removal of a locally uploaded photo when its product goes.
+function removeLocalPhoto(imageUrl) {
+  if (!imageUrl || !imageUrl.startsWith('/uploads/')) return;
+  const file = path.join(UPLOAD_DIR, path.basename(imageUrl));
+  fs.unlink(file, () => {});
+}
 
 if (!process.env.SESSION_SECRET && process.env.NODE_ENV === 'production') {
   console.warn('WARNING: SESSION_SECRET is not set; using an insecure default. Set it in Render.');
@@ -476,25 +521,32 @@ app.get('/admin/inventory', requireAdmin, async (req, res) => {
   res.render('inventory', { products });
 });
 
-app.post('/admin/inventory/add', requireAdmin, async (req, res) => {
+app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) => {
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  const finalImage = req.file ? `/uploads/${req.file.filename}` : (image_url || '');
   await pool.query(
     'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6)',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), image_url || '']
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage]
   );
   res.redirect('/admin/inventory');
 });
 
-app.post('/admin/inventory/:id/edit', requireAdmin, async (req, res) => {
+app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, res) => {
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
+  const oldImage = rows[0] ? rows[0].image_url : '';
+  const finalImage = req.file ? `/uploads/${req.file.filename}` : (image_url || '');
+  if (req.file && oldImage && oldImage !== finalImage) removeLocalPhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6 WHERE id=$7',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), image_url || '', req.params.id]
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, req.params.id]
   );
   res.redirect('/admin/inventory');
 });
 
 app.post('/admin/inventory/:id/delete', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
+  if (rows[0]) removeLocalPhoto(rows[0].image_url);
   await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
   res.redirect('/admin/inventory');
 });
