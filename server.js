@@ -1,0 +1,527 @@
+// Barre 74 E-Shop ERP — standalone web app.
+// Stack: Node.js + Express + Postgres (DATABASE_URL). Sessions via cookies.
+// First account created becomes admin; admins can promote users to agent/admin.
+require('dotenv').config();
+const express = require('express');
+const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
+const bcrypt = require('bcryptjs');
+const path = require('path');
+const { pool, initDb, getSettings, setSettings, money } = require('./db');
+const { assistantReply, draftReply } = require('./lib/ai');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+app.set('trust proxy', 1); // Render terminates TLS in front of the app
+app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+if (!process.env.SESSION_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('WARNING: SESSION_SECRET is not set; using an insecure default. Set it in Render.');
+}
+app.use(session({
+  // Sessions live in Postgres (not server memory), so logins survive
+  // restarts/sleeps on Render's free tier.
+  store: new pgSession({ pool, tableName: 'session', createTableIfNotExists: true }),
+  secret: process.env.SESSION_SECRET || 'barre74-dev-secret-change-me',
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+  },
+}));
+
+// ---- helpers -------------------------------------------------------------
+app.use(async (req, res, next) => {
+  res.locals.settings = await getSettings().catch(() => ({
+    shop_name: 'Barre 74 E-Shop', tagline: '', currency: 'CAD',
+    accent_color: '#6d28d9', announcement: '',
+  }));
+  res.locals.user = null;
+  if (req.session.userId) {
+    const { rows } = await pool.query(
+      'SELECT id, name, email, role FROM users WHERE id = $1', [req.session.userId]
+    ).catch(() => ({ rows: [] }));
+    res.locals.user = rows[0] || null;
+    if (!res.locals.user) delete req.session.userId;
+  }
+  res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'CAD');
+  next();
+});
+
+const requireLogin = (req, res, next) =>
+  res.locals.user ? next() : res.redirect('/login');
+const requireStaff = (req, res, next) => {
+  if (!res.locals.user) return res.redirect('/login');
+  return (res.locals.user.role === 'admin' || res.locals.user.role === 'agent')
+    ? next() : res.status(403).send('Staff only.');
+};
+const requireAdmin = (req, res, next) => {
+  if (!res.locals.user) return res.redirect('/login');
+  return res.locals.user.role === 'admin'
+    ? next() : res.status(403).send('Admin only.');
+};
+
+function cartItems(req) {
+  return req.session.cart || [];
+}
+async function cartDetail(req) {
+  const items = cartItems(req);
+  if (!items.length) return { lines: [], total: 0 };
+  const ids = items.map((i) => i.productId);
+  const { rows } = await pool.query(
+    'SELECT id, name, price_cents, stock FROM products WHERE id = ANY($1)', [ids]
+  );
+  const lines = items.map((i) => {
+    const p = rows.find((r) => r.id === i.productId);
+    return p ? { ...p, qty: i.qty, lineTotal: p.price_cents * i.qty } : null;
+  }).filter(Boolean);
+  return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0) };
+}
+
+// ---- auth ----------------------------------------------------------------
+app.get('/register', (req, res) => res.render('register', { error: null }));
+app.post('/register', async (req, res) => {
+  const { name, email, password } = req.body;
+  if (!name || !email || !password || password.length < 6) {
+    return res.render('register', { error: 'Please fill in all fields (password at least 6 characters).' });
+  }
+  try {
+    const count = await pool.query('SELECT COUNT(*)::int AS n FROM users');
+    const role = count.rows[0].n === 0 ? 'admin' : 'customer'; // first account = admin
+    const hash = await bcrypt.hash(password, 10);
+    const { rows } = await pool.query(
+      'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
+      [name.trim(), email.trim().toLowerCase(), hash, role]
+    );
+    req.session.userId = rows[0].id;
+    res.redirect(role === 'admin' ? '/dashboard' : '/');
+  } catch (e) {
+    if (e.code === '23505') return res.render('register', { error: 'That email already has an account. Try logging in.' });
+    throw e;
+  }
+});
+
+app.get('/login', (req, res) => res.render('login', { error: null }));
+app.post('/login', async (req, res) => {
+  const { email, password } = req.body;
+  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.trim().toLowerCase()]);
+  const user = rows[0];
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    return res.render('login', { error: 'Wrong email or password.' });
+  }
+  req.session.userId = user.id;
+  res.redirect(user.role === 'customer' ? '/' : '/dashboard');
+});
+
+app.post('/logout', (req, res) => {
+  req.session.destroy(() => res.redirect('/'));
+});
+
+// ---- shop ----------------------------------------------------------------
+app.get('/', async (req, res) => {
+  const { rows: products } = await pool.query(
+    'SELECT * FROM products ORDER BY created_at DESC'
+  );
+  const cart = await cartDetail(req);
+  res.render('shop', { products, cart, error: req.query.error || null });
+});
+
+app.post('/cart/add', async (req, res) => {
+  const productId = parseInt(req.body.productId, 10);
+  const qty = Math.max(1, parseInt(req.body.qty, 10) || 1);
+  const { rows } = await pool.query('SELECT id, stock FROM products WHERE id = $1', [productId]);
+  if (!rows.length) return res.redirect('/');
+  req.session.cart = cartItems(req);
+  const line = req.session.cart.find((i) => i.productId === productId);
+  const wanted = (line ? line.qty : 0) + qty;
+  if (wanted > rows[0].stock) return res.redirect('/?error=not-enough-stock');
+  if (line) line.qty = wanted; else req.session.cart.push({ productId, qty });
+  res.redirect('/cart');
+});
+
+app.get('/cart', async (req, res) => {
+  const cart = await cartDetail(req);
+  res.render('cart', { cart, error: req.query.error || null });
+});
+
+app.post('/cart/remove', (req, res) => {
+  const productId = parseInt(req.body.productId, 10);
+  req.session.cart = cartItems(req).filter((i) => i.productId !== productId);
+  res.redirect('/cart');
+});
+
+app.post('/checkout', requireLogin, async (req, res) => {
+  const cart = await cartDetail(req);
+  if (!cart.lines.length) return res.redirect('/cart');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let total = 0;
+    for (const line of cart.lines) {
+      const { rows } = await client.query(
+        'SELECT stock FROM products WHERE id = $1 FOR UPDATE', [line.id]
+      );
+      if (!rows.length || rows[0].stock < line.qty) {
+        throw new Error(`Not enough stock for ${line.name}.`);
+      }
+      total += line.price_cents * line.qty;
+    }
+    const { rows: orderRows } = await client.query(
+      'INSERT INTO orders (user_id, customer_name, status, total_cents) VALUES ($1, $2, $3, $4) RETURNING id',
+      [res.locals.user.id, res.locals.user.name, 'pending', total]
+    );
+    const orderId = orderRows[0].id;
+    for (const line of cart.lines) {
+      await client.query(
+        'INSERT INTO order_items (order_id, product_id, name, price_cents, qty) VALUES ($1, $2, $3, $4, $5)',
+        [orderId, line.id, line.name, line.price_cents, line.qty]
+      );
+      await client.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [line.qty, line.id]);
+    }
+    await client.query('COMMIT');
+    req.session.cart = [];
+    res.redirect(`/orders/${orderId}?placed=1`);
+  } catch (e) {
+    await client.query('ROLLBACK');
+    res.redirect('/cart?error=' + encodeURIComponent(e.message));
+  } finally {
+    client.release();
+  }
+});
+
+// ---- my orders -----------------------------------------------------------
+app.get('/orders', requireLogin, async (req, res) => {
+  const { rows: orders } = await pool.query(
+    'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC', [res.locals.user.id]
+  );
+  res.render('my-orders', { orders });
+});
+
+app.get('/orders/:id', requireLogin, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  const order = rows[0];
+  if (!order) return res.status(404).send('Order not found.');
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (order.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your order.');
+  const { rows: items } = await pool.query(
+    'SELECT * FROM order_items WHERE order_id = $1', [order.id]
+  );
+  res.render('order-detail', { order, items, placed: req.query.placed === '1' });
+});
+
+// ---- host dashboard ------------------------------------------------------
+app.get('/dashboard', requireStaff, async (req, res) => {
+  const [rev, counts, lowStock, openTickets, recent] = await Promise.all([
+    pool.query("SELECT COALESCE(SUM(total_cents),0)::int AS total FROM orders WHERE status IN ('accepted','completed')"),
+    pool.query(`SELECT
+        COUNT(*) FILTER (WHERE status='pending')::int AS pending,
+        COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
+        COUNT(*)::int AS all_orders FROM orders`),
+    pool.query('SELECT * FROM products WHERE stock <= low_stock_threshold ORDER BY stock ASC'),
+    pool.query("SELECT COUNT(*)::int AS n FROM tickets WHERE status != 'closed'"),
+    pool.query(`SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
+      FROM orders o ORDER BY o.created_at DESC LIMIT 8`),
+  ]);
+  res.render('dashboard', {
+    revenue: rev.rows[0].total,
+    counts: counts.rows[0],
+    lowStock: lowStock.rows,
+    openTickets: openTickets.rows[0].n,
+    recent: recent.rows,
+  });
+});
+
+// ---- order management (staff) --------------------------------------------
+app.get('/admin/orders', requireStaff, async (req, res) => {
+  const { rows: orders } = await pool.query(
+    `SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
+     FROM orders o ORDER BY o.created_at DESC`
+  );
+  res.render('admin-orders', { orders, filter: req.query.status || 'all' });
+});
+
+app.post('/admin/orders/:id/status', requireStaff, async (req, res) => {
+  const { status } = req.body;
+  if (!['pending', 'accepted', 'completed', 'cancelled'].includes(status)) {
+    return res.redirect('/admin/orders');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
+    const order = rows[0];
+    if (!order) throw new Error('Order not found.');
+    // Cancelling returns stock to inventory (only if the goods never left:
+    // a completed order's stock is not returned).
+    if (status === 'cancelled' && ['pending', 'accepted'].includes(order.status)) {
+      const { rows: items } = await client.query('SELECT product_id, qty FROM order_items WHERE order_id = $1', [order.id]);
+      for (const item of items) {
+        if (item.product_id) await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.qty, item.product_id]);
+      }
+    }
+    await client.query('UPDATE orders SET status = $1 WHERE id = $2', [status, order.id]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+  } finally {
+    client.release();
+  }
+  res.redirect('/admin/orders');
+});
+
+// Edit an order: customer name, status, and item quantities (stock adjusted by delta).
+app.get('/admin/orders/:id/edit', requireStaff, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  if (!rows.length) return res.status(404).send('Order not found.');
+  const { rows: items } = await pool.query('SELECT * FROM order_items WHERE order_id = $1', [rows[0].id]);
+  res.render('order-edit', { order: rows[0], items, error: null });
+});
+
+app.post('/admin/orders/:id/edit', requireStaff, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
+    const order = rows[0];
+    if (!order) throw new Error('Order not found.');
+    const { rows: items } = await client.query('SELECT * FROM order_items WHERE order_id = $1 FOR UPDATE', [order.id]);
+    let total = 0;
+    for (const item of items) {
+      const qty = Math.max(0, parseInt(req.body['qty_' + item.id], 10) || 0);
+      const delta = qty - item.qty;
+      if (delta > 0) {
+        const { rows: p } = await client.query('SELECT stock FROM products WHERE id = $1 FOR UPDATE', [item.product_id]);
+        if (!p.length || p[0].stock < delta) throw new Error(`Not enough stock for ${item.name}.`);
+        await client.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [delta, item.product_id]);
+      } else if (delta < 0) {
+        await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [-delta, item.product_id]);
+      }
+      if (qty === 0) {
+        await client.query('DELETE FROM order_items WHERE id = $1', [item.id]);
+      } else {
+        await client.query('UPDATE order_items SET qty = $1 WHERE id = $2', [qty, item.id]);
+        total += item.price_cents * qty;
+      }
+    }
+    const status = ['pending', 'accepted', 'completed', 'cancelled'].includes(req.body.status) ? req.body.status : order.status;
+    await client.query(
+      'UPDATE orders SET customer_name = $1, status = $2, total_cents = $3 WHERE id = $4',
+      [req.body.customer_name || order.customer_name, status, total, order.id]
+    );
+    await client.query('COMMIT');
+    res.redirect('/admin/orders');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+    const { rows: items } = await pool.query('SELECT * FROM order_items WHERE order_id = $1', [req.params.id]);
+    res.render('order-edit', { order: rows[0], items, error: e.message });
+  } finally {
+    client.release();
+  }
+});
+
+// Delete an order: returns stock when the order was pending or accepted.
+app.post('/admin/orders/:id/delete', requireStaff, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
+    const order = rows[0];
+    if (order && ['pending', 'accepted'].includes(order.status)) {
+      const { rows: items } = await client.query('SELECT product_id, qty FROM order_items WHERE order_id = $1', [order.id]);
+      for (const item of items) {
+        if (item.product_id) await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.qty, item.product_id]);
+      }
+    }
+    await client.query('DELETE FROM orders WHERE id = $1', [req.params.id]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+  } finally {
+    client.release();
+  }
+  res.redirect('/admin/orders');
+});
+
+// ---- inventory (admin) ----------------------------------------------------
+app.get('/admin/inventory', requireAdmin, async (req, res) => {
+  const { rows: products } = await pool.query('SELECT * FROM products ORDER BY name');
+  res.render('inventory', { products });
+});
+
+app.post('/admin/inventory/add', requireAdmin, async (req, res) => {
+  const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  await pool.query(
+    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6)',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), image_url || '']
+  );
+  res.redirect('/admin/inventory');
+});
+
+app.post('/admin/inventory/:id/edit', requireAdmin, async (req, res) => {
+  const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  await pool.query(
+    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6 WHERE id=$7',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), image_url || '', req.params.id]
+  );
+  res.redirect('/admin/inventory');
+});
+
+app.post('/admin/inventory/:id/delete', requireAdmin, async (req, res) => {
+  await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
+  res.redirect('/admin/inventory');
+});
+
+// One-tap restock: adds a set amount (default +10) to stock.
+app.post('/admin/inventory/:id/restock', requireAdmin, async (req, res) => {
+  const amount = Math.max(1, parseInt(req.body.amount, 10) || 10);
+  await pool.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [amount, req.params.id]);
+  res.redirect('/admin/inventory');
+});
+
+// ---- users & roles (admin) -------------------------------------------------
+app.get('/admin/users', requireAdmin, async (req, res) => {
+  const { rows: users } = await pool.query('SELECT id, name, email, role, created_at FROM users ORDER BY created_at');
+  res.render('users', { users });
+});
+
+app.post('/admin/users/:id/role', requireAdmin, async (req, res) => {
+  const { role } = req.body;
+  if (!['admin', 'agent', 'customer'].includes(role)) return res.redirect('/admin/users');
+  if (parseInt(req.params.id, 10) === res.locals.user.id) {
+    return res.redirect('/admin/users?error=self'); // never lock yourself out
+  }
+  await pool.query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
+  res.redirect('/admin/users');
+});
+
+// ---- settings (admin) -------------------------------------------------------
+app.get('/admin/settings', requireAdmin, (req, res) => res.render('settings', {}));
+app.post('/admin/settings', requireAdmin, async (req, res) => {
+  await setSettings({
+    shop_name: req.body.shop_name || 'Barre 74 E-Shop',
+    tagline: req.body.tagline || '',
+    currency: (req.body.currency || 'CAD').toUpperCase().slice(0, 3),
+    accent_color: req.body.accent_color || '#6d28d9',
+    announcement: req.body.announcement || '',
+  });
+  res.redirect('/admin/settings?saved=1');
+});
+
+// ---- support tickets ---------------------------------------------------------
+app.get('/support', requireLogin, async (req, res) => {
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  const { rows: tickets } = isStaff
+    ? await pool.query(`SELECT t.*, u.name AS customer_name, a.name AS assignee_name
+        FROM tickets t LEFT JOIN users u ON u.id = t.user_id LEFT JOIN users a ON a.id = t.assignee_id
+        ORDER BY t.created_at DESC`)
+    : await pool.query('SELECT * FROM tickets WHERE user_id = $1 ORDER BY created_at DESC', [res.locals.user.id]);
+  res.render('tickets', { tickets, isStaff });
+});
+
+app.post('/support/new', requireLogin, async (req, res) => {
+  const { subject, message } = req.body;
+  if (!subject || !message) return res.redirect('/support');
+  const { rows } = await pool.query(
+    'INSERT INTO tickets (user_id, subject, status) VALUES ($1, $2, $3) RETURNING id',
+    [res.locals.user.id, subject.trim(), 'open']
+  );
+  await pool.query(
+    'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3)',
+    [rows[0].id, res.locals.user.id, message.trim()]
+  );
+  res.redirect(`/support/${rows[0].id}`);
+});
+
+app.get('/support/:id', requireLogin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT t.*, u.name AS customer_name, a.name AS assignee_name
+     FROM tickets t LEFT JOIN users u ON u.id = t.user_id LEFT JOIN users a ON a.id = t.assignee_id
+     WHERE t.id = $1`, [req.params.id]
+  );
+  const ticket = rows[0];
+  if (!ticket) return res.status(404).send('Ticket not found.');
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (ticket.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your ticket.');
+  const { rows: messages } = await pool.query(
+    `SELECT m.*, u.name AS author_name FROM ticket_messages m LEFT JOIN users u ON u.id = m.user_id
+     WHERE m.ticket_id = $1 ORDER BY m.created_at`, [ticket.id]
+  );
+  const { rows: staff } = await pool.query(
+    "SELECT id, name, role FROM users WHERE role IN ('admin','agent') ORDER BY name"
+  );
+  res.render('ticket-detail', { ticket, messages, staff, isStaff, draft: null });
+});
+
+app.post('/support/:id/reply', requireLogin, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
+  const ticket = rows[0];
+  if (!ticket) return res.status(404).send('Ticket not found.');
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (ticket.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your ticket.');
+  if (req.body.body && req.body.body.trim()) {
+    await pool.query(
+      'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3)',
+      [ticket.id, res.locals.user.id, req.body.body.trim()]
+    );
+    if (isStaff && ticket.status === 'open') {
+      await pool.query("UPDATE tickets SET status = 'in_progress' WHERE id = $1", [ticket.id]);
+    }
+  }
+  res.redirect(`/support/${ticket.id}`);
+});
+
+app.post('/support/:id/assign', requireStaff, async (req, res) => {
+  const assigneeId = parseInt(req.body.assignee_id, 10) || null;
+  await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [assigneeId, req.params.id]);
+  res.redirect(`/support/${req.params.id}`);
+});
+
+app.post('/support/:id/status', requireStaff, async (req, res) => {
+  const { status } = req.body;
+  if (['open', 'in_progress', 'closed'].includes(status)) {
+    await pool.query('UPDATE tickets SET status = $1 WHERE id = $2', [status, req.params.id]);
+  }
+  res.redirect(`/support/${req.params.id}`);
+});
+
+// AI-drafted reply for staff (rule-based, from ticket + live data).
+app.post('/support/:id/draft', requireStaff, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
+  const ticket = rows[0];
+  if (!ticket) return res.status(404).json({ error: 'Ticket not found.' });
+  const { rows: messages } = await pool.query(
+    'SELECT body FROM ticket_messages WHERE ticket_id = $1 ORDER BY created_at', [ticket.id]
+  );
+  const draft = await draftReply(ticket, messages, res.locals.settings);
+  res.json({ draft });
+});
+
+// ---- AI assistant (rule-based, no external key) ------------------------------
+app.post('/api/assistant', requireLogin, async (req, res) => {
+  const reply = await assistantReply(req.body.message || '', res.locals.settings, res.locals.user.id);
+  res.json({ reply });
+});
+
+// ---- errors & start ----------------------------------------------------------
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).send('Something went wrong. Please try again.');
+});
+
+initDb()
+  .then(() => {
+    app.listen(PORT, () => console.log(`Barre 74 E-Shop ERP listening on port ${PORT}`));
+  })
+  .catch((err) => {
+    console.error('Failed to start:', err);
+    process.exit(1);
+  });
