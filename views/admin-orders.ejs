@@ -1,0 +1,33 @@
+<%- include('partials/header') %>
+<h1>Orders</h1>
+<table>
+  <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+  <tbody>
+    <% orders.forEach(function(o) { %>
+      <tr>
+        <td>#<%= o.id %></td>
+        <td><%= o.customer_name %></td>
+        <td><%= o.items %></td>
+        <td><%= money(o.total_cents) %></td>
+        <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
+        <td><%= new Date(o.created_at).toLocaleDateString() %></td>
+        <td class="actions">
+          <% if (o.status === 'pending') { %>
+            <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="accepted"><button class="btn small" type="submit">Accept</button></form>
+          <% } %>
+          <% if (o.status === 'accepted') { %>
+            <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="completed"><button class="btn small" type="submit">Complete</button></form>
+          <% } %>
+          <a href="/admin/orders/<%= o.id %>/edit">Edit</a>
+          <a href="/orders/<%= o.id %>">View</a>
+          <% if (o.status !== 'cancelled' && o.status !== 'completed') { %>
+            <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="cancelled"><button class="linklike" type="submit">Cancel</button></form>
+          <% } %>
+          <form method="POST" action="/admin/orders/<%= o.id %>/delete" onsubmit="return confirm('Delete this order? Stock will be returned if it was pending or accepted.');"><button class="linklike danger" type="submit">Delete</button></form>
+        </td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+<% if (!orders.length) { %><p class="muted">No orders yet.</p><% } %>
+<%- include('partials/footer') %>
