@@ -1,0 +1,30 @@
+<%- include('partials/header') %>
+<h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
+<% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
+<% if (cart && cart.lines.length) { %>
+  <p><a class="btn" href="/cart">View cart (<%= cart.lines.length %> item<%= cart.lines.length > 1 ? 's' : '' %> — <%= money(cart.total) %>)</a></p>
+<% } %>
+<% if (!products.length) { %>
+  <p class="muted">No products listed yet — check back soon.</p>
+<% } %>
+<div class="grid">
+  <% products.forEach(function(p) { %>
+    <div class="card">
+      <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>"><% } %>
+      <h2><%= p.name %></h2>
+      <p class="muted"><%= p.description %></p>
+      <p class="price"><%= money(p.price_cents) %></p>
+      <% if (p.stock > 0) { %>
+        <p class="stock ok"><%= p.stock %> in stock</p>
+        <form method="POST" action="/cart/add" class="row">
+          <input type="hidden" name="productId" value="<%= p.id %>">
+          <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>">
+          <button class="btn" type="submit">Add to cart</button>
+        </form>
+      <% } else { %>
+        <p class="stock out">Out of stock</p>
+      <% } %>
+    </div>
+  <% }) %>
+</div>
+<%- include('partials/footer') %>
