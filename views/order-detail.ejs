@@ -1,7 +1,11 @@
 <%- include('partials/header') %>
 <% if (placed) { %><p class="alert ok">Thanks — your order was placed. We'll review it shortly.</p><% } %>
+<% if (typeof paid !== 'undefined' && paid) { %><p class="alert ok">Payment confirmed — thank you! This order is paid.</p><% } %>
+<% if (typeof paymentFailed !== 'undefined' && paymentFailed) { %><p class="alert">That payment did not go through. Your order is still unpaid — you can try again below.</p><% } %>
+<% if (typeof paymentError !== 'undefined' && paymentError) { %><p class="alert"><%= paymentError %></p><% } %>
 <h1>Order #<%= order.id %></h1>
-<p>Customer: <strong><%= order.customer_name %></strong> · Status: <span class="badge <%= order.status %>"><%= order.status %></span> · Placed <%= new Date(order.created_at).toLocaleString() %></p>
+<p>Customer: <strong><%= order.customer_name %></strong> · Status: <span class="badge <%= order.status %>"><%= order.status %></span> · Payment: <span class="badge <%= order.payment_status %>"><%= order.payment_status %></span> · Placed <%= new Date(order.created_at).toLocaleString() %></p>
+<% if (order.payment_status === 'paid' && order.paid_at) { %><p class="muted">Paid <%= new Date(order.paid_at).toLocaleString() %><% if (order.paystack_reference) { %> · Paystack ref: <%= order.paystack_reference %><% } %></p><% } %>
 <table>
   <thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
   <tbody>
@@ -11,5 +15,11 @@
   </tbody>
 </table>
 <p class="total">Total: <strong><%= money(order.total_cents) %></strong></p>
+<% if (order.payment_status !== 'paid' && order.status !== 'cancelled') { %>
+  <form method="POST" action="/orders/<%= order.id %>/pay">
+    <button class="btn" type="submit">Pay now — MoMo or card (Paystack)</button>
+  </form>
+  <p class="muted">Pay securely with MTN MoMo, Vodafone Cash, AirtelTigo Money or a bank debit card. You can also pay on delivery — this order stays open either way.</p>
+<% } %>
 <p><a href="/support">Questions about this order? Open a support ticket</a></p>
 <%- include('partials/footer') %>
