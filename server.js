@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const path = require('path');
 const { pool, initDb, getSettings, setSettings, money } = require('./db');
 const { assistantReply, draftReply } = require('./lib/ai');
+const paystack = require('./lib/paystack');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -17,6 +18,41 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1); // Render terminates TLS in front of the app
 app.use(express.urlencoded({ extended: true }));
+
+// Paystack webhook: registered BEFORE express.json() so the raw body is
+// available for HMAC signature verification. It answers 200 for events it
+// processed (or ignored) and 401 when the signature does not check out.
+app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  if (!paystack.isConfigured()) return res.status(503).send('Payments are not configured.');
+  const signature = req.get('x-paystack-signature');
+  if (!paystack.verifyWebhookSignature(req.body, signature)) {
+    return res.status(401).send('Bad signature.');
+  }
+  let event;
+  try {
+    event = JSON.parse(req.body.toString('utf8'));
+  } catch (e) {
+    return res.status(400).send('Bad JSON.');
+  }
+  if (event.event === 'charge.success' && event.data && event.data.reference) {
+    const { rows } = await pool.query(
+      'SELECT * FROM orders WHERE paystack_reference = $1', [event.data.reference]
+    );
+    const order = rows[0];
+    // Only mark paid on a verified success with the exact order amount.
+    if (order && order.payment_status !== 'paid' &&
+        event.data.status === 'success' &&
+        event.data.currency === 'GHS' &&
+        event.data.amount === order.total_cents) {
+      await pool.query(
+        "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1",
+        [order.id]
+      );
+    }
+  }
+  res.status(200).send('OK');
+});
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -214,17 +250,99 @@ app.get('/orders/:id', requireLogin, async (req, res) => {
   const { rows: items } = await pool.query(
     'SELECT * FROM order_items WHERE order_id = $1', [order.id]
   );
-  res.render('order-detail', { order, items, placed: req.query.placed === '1' });
+  res.render('order-detail', {
+    order,
+    items,
+    placed: req.query.placed === '1',
+    paid: req.query.paid === '1',
+    paymentFailed: req.query.payment === 'failed',
+    paymentError: req.query.payment_error ? decodeURIComponent(req.query.payment_error) : null,
+  });
+});
+
+// ---- Paystack payments (Ghana mobile money + bank cards) ------------------
+// Hosted checkout: the customer pays on Paystack's page (card or MoMo) and
+// Paystack redirects back here. The order is marked paid only after a
+// server-side verification confirms success and the exact amount.
+// Amounts are stored in cents, which for GHS is pesewas (1 cedi = 100).
+async function loadOrderForPayment(req, res) {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  const order = rows[0];
+  if (!order) {
+    res.status(404).send('Order not found.');
+    return null;
+  }
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (order.user_id !== res.locals.user.id && !isStaff) {
+    res.status(403).send('Not your order.');
+    return null;
+  }
+  return order;
+}
+
+app.post('/orders/:id/pay', requireLogin, async (req, res) => {
+  const order = await loadOrderForPayment(req, res);
+  if (!order) return;
+  if (order.payment_status === 'paid') return res.redirect(`/orders/${order.id}`);
+  if (order.status === 'cancelled') {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('This order was cancelled, so it cannot be paid.'));
+  }
+  if (!paystack.isConfigured()) {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Payments are not set up yet. The shop owner needs to add the Paystack secret key (see README).'));
+  }
+  const reference = `barre74-${order.id}-${Date.now()}`;
+  const callbackUrl = `${req.protocol}://${req.get('host')}/payment/callback`;
+  await pool.query('UPDATE orders SET paystack_reference = $1 WHERE id = $2', [reference, order.id]);
+  const init = await paystack.initializeTransaction({
+    email: res.locals.user.email,
+    amountPesewas: order.total_cents,
+    reference,
+    callbackUrl,
+  });
+  if (!init.ok) {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent(`Could not start the payment: ${init.error}`));
+  }
+  res.redirect(init.authorization_url);
+});
+
+app.get('/payment/callback', requireLogin, async (req, res) => {
+  const reference = req.query.reference;
+  if (!reference) return res.redirect('/orders');
+  const { rows } = await pool.query(
+    'SELECT * FROM orders WHERE paystack_reference = $1', [reference]
+  );
+  const order = rows[0];
+  if (!order) return res.status(404).send('Order not found for this payment.');
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (order.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your order.');
+  if (order.payment_status === 'paid') return res.redirect(`/orders/${order.id}?paid=1`);
+  const verification = await paystack.verifyTransaction(reference);
+  if (paystack.isVerifiedPaid(verification, order)) {
+    await pool.query(
+      "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1",
+      [order.id]
+    );
+    return res.redirect(`/orders/${order.id}?paid=1`);
+  }
+  await pool.query("UPDATE orders SET payment_status = 'failed' WHERE id = $1", [order.id]);
+  const reason = verification.ok
+    ? 'Paystack did not confirm this payment as successful.'
+    : `Could not verify the payment: ${verification.error}`;
+  res.redirect(`/orders/${order.id}?payment=failed&payment_error=` + encodeURIComponent(reason));
 });
 
 // ---- host dashboard ------------------------------------------------------
 app.get('/dashboard', requireStaff, async (req, res) => {
-  const [rev, counts, lowStock, openTickets, recent] = await Promise.all([
+  const [rev, counts, payments, lowStock, openTickets, recent] = await Promise.all([
     pool.query("SELECT COALESCE(SUM(total_cents),0)::int AS total FROM orders WHERE status IN ('accepted','completed')"),
     pool.query(`SELECT
         COUNT(*) FILTER (WHERE status='pending')::int AS pending,
         COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
         COUNT(*)::int AS all_orders FROM orders`),
+    pool.query(`SELECT
+        COUNT(*) FILTER (WHERE payment_status='paid')::int AS paid_orders,
+        COUNT(*) FILTER (WHERE payment_status='unpaid')::int AS unpaid_orders,
+        COALESCE(SUM(total_cents) FILTER (WHERE payment_status='paid'),0)::int AS paid_revenue FROM orders`),
     pool.query('SELECT * FROM products WHERE stock <= low_stock_threshold ORDER BY stock ASC'),
     pool.query("SELECT COUNT(*)::int AS n FROM tickets WHERE status != 'closed'"),
     pool.query(`SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
@@ -233,6 +351,7 @@ app.get('/dashboard', requireStaff, async (req, res) => {
   res.render('dashboard', {
     revenue: rev.rows[0].total,
     counts: counts.rows[0],
+    payments: payments.rows[0],
     lowStock: lowStock.rows,
     openTickets: openTickets.rows[0].n,
     recent: recent.rows,
