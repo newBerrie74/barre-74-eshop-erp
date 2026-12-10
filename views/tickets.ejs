@@ -1,0 +1,54 @@
+<%- include('partials/header') %>
+<h1>Support</h1>
+
+<div class="card chat">
+  <h2>Ask the AI assistant</h2>
+  <p class="muted">Ask about a product's price or stock, or about an order — e.g. "Is the yoga mat in stock?" or "Order #1 status".</p>
+  <div id="chat-log" class="chat-log"></div>
+  <form id="chat-form" class="row">
+    <input id="chat-input" type="text" placeholder="Type your question…" autocomplete="off" required>
+    <button class="btn" type="submit">Ask</button>
+  </form>
+</div>
+
+<h2><%= isStaff ? 'All tickets' : 'My tickets' %></h2>
+<form method="POST" action="/support/new" class="form">
+  <label>Subject <input type="text" name="subject" required></label>
+  <label>Message <textarea name="message" rows="3" required></textarea></label>
+  <button class="btn" type="submit">Open a ticket</button>
+</form>
+<table>
+  <thead><tr><th>#</th><th>Subject</th><% if (isStaff) { %><th>Customer</th><th>Assigned to</th><% } %><th>Status</th><th>Date</th><th></th></tr></thead>
+  <tbody>
+    <% tickets.forEach(function(t) { %>
+      <tr>
+        <td>#<%= t.id %></td>
+        <td><%= t.subject %></td>
+        <% if (isStaff) { %><td><%= t.customer_name || '—' %></td><td><%= t.assignee_name || 'Unassigned' %></td><% } %>
+        <td><span class="badge <%= t.status %>"><%= t.status %></span></td>
+        <td><%= new Date(t.created_at).toLocaleDateString() %></td>
+        <td><a href="/support/<%= t.id %>">Open</a></td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+<% if (!tickets.length) { %><p class="muted">No tickets yet.</p><% } %>
+<script>
+document.getElementById('chat-form').addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var input = document.getElementById('chat-input');
+  var log = document.getElementById('chat-log');
+  var q = input.value.trim();
+  if (!q) return;
+  log.innerHTML += '<p><strong>You:</strong> ' + q.replace(/</g, '&lt;') + '</p>';
+  input.value = '';
+  var res = await fetch('/api/assistant', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: q }),
+  });
+  var data = await res.json();
+  log.innerHTML += '<p><strong>Assistant:</strong> ' + (data.reply || 'Sorry, something went wrong.').replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>';
+  log.scrollTop = log.scrollHeight;
+});
+</script>
+<%- include('partials/footer') %>
