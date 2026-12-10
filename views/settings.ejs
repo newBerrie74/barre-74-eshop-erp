@@ -1,0 +1,13 @@
+<%- include('partials/header') %>
+<h1>Shop settings</h1>
+<form method="POST" action="/admin/settings" class="form">
+  <label>Shop name <input type="text" name="shop_name" value="<%= settings.shop_name %>" required></label>
+  <label>Tagline <input type="text" name="tagline" value="<%= settings.tagline %>"></label>
+  <label>Currency (3-letter code, e.g. CAD, USD, GHS) <input type="text" name="currency" value="<%= settings.currency %>" maxlength="3" required></label>
+  <label>Accent colour <input type="color" name="accent_color" value="<%= settings.accent_color %>"></label>
+  <label>Announcement banner (shown at the top of every page; leave empty to hide)
+    <input type="text" name="announcement" value="<%= settings.announcement %>">
+  </label>
+  <button class="btn" type="submit">Save settings</button>
+</form>
+<%- include('partials/footer') %>
