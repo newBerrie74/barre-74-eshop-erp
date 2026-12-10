@@ -18,6 +18,13 @@ services:
           property: connectionString
       - key: SESSION_SECRET
         generateValue: true
+      # Paystack keys are set in the Render Dashboard after the first deploy
+      # (Environment → add PAYSTACK_SECRET_KEY). sync: false means Render
+      # will not overwrite a value you set by hand.
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_WEBHOOK_SECRET
+        sync: false
 
 databases:
   - name: barre74-db
