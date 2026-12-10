@@ -1,0 +1,24 @@
+# Render Blueprint for the Barre 74 E-Shop ERP.
+# Deploy: Render Dashboard -> New -> Blueprint -> connect the repo containing
+# this folder -> Render creates the web service + Postgres database below.
+# DATABASE_URL is wired automatically; SESSION_SECRET is generated for you.
+services:
+  - type: web
+    name: barre-74-eshop-erp
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: barre74-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+
+databases:
+  - name: barre74-db
+    plan: free
