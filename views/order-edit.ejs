@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+<h1>Edit order #<%= order.id %></h1>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+<form method="POST" action="/admin/orders/<%= order.id %>/edit" class="form">
+  <label>Customer name <input type="text" name="customer_name" value="<%= order.customer_name %>" required></label>
+  <label>Status
+    <select name="status">
+      <% ['pending','accepted','completed','cancelled'].forEach(function(s) { %>
+        <option value="<%= s %>" <%= order.status === s ? 'selected' : '' %>><%= s %></option>
+      <% }) %>
+    </select>
+  </label>
+  <h2>Items</h2>
+  <p class="muted">Changing a quantity adjusts stock automatically. Set to 0 to remove the item.</p>
+  <% items.forEach(function(item) { %>
+    <label><%= item.name %> (<%= money(item.price_cents) %> each)
+      <input type="number" name="qty_<%= item.id %>" value="<%= item.qty %>" min="0">
+    </label>
+  <% }) %>
+  <button class="btn" type="submit">Save changes</button>
+</form>
+<p><a href="/admin/orders">Back to orders</a></p>
+<%- include('partials/footer') %>
