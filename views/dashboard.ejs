@@ -1,0 +1,38 @@
+<%- include('partials/header') %>
+<h1>Host dashboard</h1>
+<div class="stats">
+  <div class="stat"><span>Revenue</span><strong><%= money(revenue) %></strong></div>
+  <div class="stat"><span>Pending orders</span><strong><%= counts.pending %></strong></div>
+  <div class="stat"><span>Accepted orders</span><strong><%= counts.accepted %></strong></div>
+  <div class="stat"><span>Total orders</span><strong><%= counts.all_orders %></strong></div>
+  <div class="stat"><span>Low-stock products</span><strong><%= lowStock.length %></strong></div>
+  <div class="stat"><span>Open tickets</span><strong><%= openTickets %></strong></div>
+</div>
+
+<h2>Low stock</h2>
+<% if (!lowStock.length) { %><p class="muted">Nothing is low on stock.</p><% } %>
+<ul>
+  <% lowStock.forEach(function(p) { %>
+    <li><strong><%= p.name %></strong> — <%= p.stock %> left (warn at <%= p.low_stock_threshold %>) — <a href="/admin/inventory">restock</a></li>
+  <% }) %>
+</ul>
+
+<h2>Recent orders</h2>
+<% if (!recent.length) { %><p class="muted">No orders yet.</p><% } %>
+<table>
+  <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+    <% recent.forEach(function(o) { %>
+      <tr>
+        <td>#<%= o.id %></td>
+        <td><%= o.customer_name %></td>
+        <td><%= o.items %></td>
+        <td><%= money(o.total_cents) %></td>
+        <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
+        <td><a href="/orders/<%= o.id %>">View</a></td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+<p><a class="btn" href="/admin/orders">Manage all orders</a></p>
+<%- include('partials/footer') %>
