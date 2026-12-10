@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title><%= settings.shop_name %></title>
+<link rel="stylesheet" href="/style.css">
+<style>:root { --accent: <%= settings.accent_color || '#6d28d9' %>; }</style>
+</head>
+<body>
+<% if (settings.announcement) { %>
+  <div class="announcement"><%= settings.announcement %></div>
+<% } %>
+<header class="topbar">
+  <a class="brand" href="/"><%= settings.shop_name %></a>
+  <nav>
+    <a href="/">Shop</a>
+    <% if (user) { %>
+      <a href="/orders">My Orders</a>
+      <a href="/support">Support</a>
+      <% if (user.role === 'admin' || user.role === 'agent') { %>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/admin/orders">Orders</a>
+      <% } %>
+      <% if (user.role === 'admin') { %>
+        <a href="/admin/inventory">Inventory</a>
+        <a href="/admin/users">Users</a>
+        <a href="/admin/settings">Settings</a>
+      <% } %>
+      <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out (<%= user.name %>)</button></form>
+    <% } else { %>
+      <a href="/login">Log in</a>
+      <a href="/register" class="btn">Create account</a>
+    <% } %>
+  </nav>
+</header>
+<main class="container">
