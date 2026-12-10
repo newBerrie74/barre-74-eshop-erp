@@ -1,0 +1,46 @@
+<%- include('partials/header') %>
+<h1>Inventory</h1>
+<h2>Add a product</h2>
+<form method="POST" action="/admin/inventory/add" class="form">
+  <label>Name <input type="text" name="name" required></label>
+  <label>Description <input type="text" name="description"></label>
+  <label>Price (<%= settings.currency %>) <input type="number" name="price" step="0.01" min="0" required></label>
+  <label>Stock <input type="number" name="stock" min="0" value="0"></label>
+  <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="5"></label>
+  <label>Image URL (optional) <input type="url" name="image_url"></label>
+  <button class="btn" type="submit">Add product</button>
+</form>
+
+<h2>Products</h2>
+<table>
+  <thead><tr><th>Name</th><th>Price</th><th>Stock</th><th></th></tr></thead>
+  <tbody>
+    <% products.forEach(function(p) { %>
+      <tr>
+        <td><strong><%= p.name %></strong><br><span class="muted"><%= p.description %></span>
+          <% if (p.stock <= p.low_stock_threshold) { %><br><span class="badge low">Low stock</span><% } %>
+        </td>
+        <td><%= money(p.price_cents) %></td>
+        <td><%= p.stock %></td>
+        <td class="actions">
+          <form method="POST" action="/admin/inventory/<%= p.id %>/restock"><input type="hidden" name="amount" value="10"><button class="btn small" type="submit">Restock +10</button></form>
+          <details>
+            <summary>Edit</summary>
+            <form method="POST" action="/admin/inventory/<%= p.id %>/edit" class="form">
+              <label>Name <input type="text" name="name" value="<%= p.name %>" required></label>
+              <label>Description <input type="text" name="description" value="<%= p.description %>"></label>
+              <label>Price (<%= settings.currency %>) <input type="number" name="price" step="0.01" min="0" value="<%= (p.price_cents / 100).toFixed(2) %>"></label>
+              <label>Stock <input type="number" name="stock" min="0" value="<%= p.stock %>"></label>
+              <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="<%= p.low_stock_threshold %>"></label>
+              <label>Image URL <input type="url" name="image_url" value="<%= p.image_url %>"></label>
+              <button class="btn small" type="submit">Save</button>
+            </form>
+          </details>
+          <form method="POST" action="/admin/inventory/<%= p.id %>/delete" onsubmit="return confirm('Delete this product?');"><button class="linklike danger" type="submit">Delete</button></form>
+        </td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+<% if (!products.length) { %><p class="muted">No products yet — add your first one above.</p><% } %>
+<%- include('partials/footer') %>
