@@ -1,0 +1,12 @@
+<%- include('partials/header') %>
+<h1>Create an account</h1>
+<p class="muted">Create an account to shop at <%= settings.shop_name %>. The very first account created on a fresh shop becomes the admin.</p>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+<form method="POST" action="/register" class="form">
+  <label>Name <input type="text" name="name" required></label>
+  <label>Email <input type="email" name="email" required></label>
+  <label>Password <input type="password" name="password" minlength="6" required></label>
+  <button class="btn" type="submit">Create account</button>
+</form>
+<p>Already have an account? <a href="/login">Log in</a>.</p>
+<%- include('partials/footer') %>
