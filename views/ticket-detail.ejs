@@ -1,0 +1,62 @@
+<%- include('partials/header') %>
+<h1>Ticket #<%= ticket.id %> — <%= ticket.subject %></h1>
+<p>
+  Status: <span class="badge <%= ticket.status %>"><%= ticket.status %></span>
+  · From: <%= ticket.customer_name || 'Customer' %>
+  · Assigned to: <%= ticket.assignee_name || 'Unassigned' %>
+</p>
+
+<% if (isStaff) { %>
+  <div class="row wrap">
+    <form method="POST" action="/support/<%= ticket.id %>/assign" class="row">
+      <select name="assignee_id">
+        <option value="">Unassigned</option>
+        <% staff.forEach(function(s) { %>
+          <option value="<%= s.id %>" <%= ticket.assignee_id === s.id ? 'selected' : '' %>><%= s.name %> (<%= s.role %>)</option>
+        <% }) %>
+      </select>
+      <button class="btn small" type="submit">Assign</button>
+    </form>
+    <form method="POST" action="/support/<%= ticket.id %>/status" class="row">
+      <select name="status">
+        <% ['open','in_progress','closed'].forEach(function(s) { %>
+          <option value="<%= s %>" <%= ticket.status === s ? 'selected' : '' %>><%= s %></option>
+        <% }) %>
+      </select>
+      <button class="btn small" type="submit">Set status</button>
+    </form>
+  </div>
+<% } %>
+
+<div class="messages">
+  <% messages.forEach(function(m) { %>
+    <div class="message <%= m.is_ai ? 'ai' : '' %>">
+      <strong><%= m.is_ai ? 'AI assistant' : (m.author_name || 'Customer') %>:</strong>
+      <p><%= m.body %></p>
+    </div>
+  <% }) %>
+</div>
+
+<form method="POST" action="/support/<%= ticket.id %>/reply" class="form">
+  <label>Reply <textarea name="body" rows="3" required></textarea></label>
+  <div class="row">
+    <button class="btn" type="submit">Send reply</button>
+    <% if (isStaff) { %>
+      <button class="btn secondary" type="button" id="draft-btn">Draft with AI</button>
+    <% } %>
+  </div>
+</form>
+
+<% if (isStaff) { %>
+<script>
+document.getElementById('draft-btn').addEventListener('click', async function () {
+  var res = await fetch('/support/<%= ticket.id %>/draft', { method: 'POST' });
+  var data = await res.json();
+  if (data.draft) {
+    document.querySelector('textarea[name="body"]').value = data.draft;
+  }
+});
+</script>
+<% } %>
+<p><a href="/support">Back to tickets</a></p>
+<%- include('partials/footer') %>
