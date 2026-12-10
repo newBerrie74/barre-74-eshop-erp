@@ -1,0 +1,29 @@
+<%- include('partials/header') %>
+<h1>Users &amp; roles</h1>
+<p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control). You can't change your own role.</p>
+<table>
+  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Change role</th></tr></thead>
+  <tbody>
+    <% users.forEach(function(u) { %>
+      <tr>
+        <td><%= u.name %></td>
+        <td><%= u.email %></td>
+        <td><span class="badge <%= u.role %>"><%= u.role %></span></td>
+        <td><%= new Date(u.created_at).toLocaleDateString() %></td>
+        <td>
+          <% if (u.id !== user.id) { %>
+            <form method="POST" action="/admin/users/<%= u.id %>/role" class="row">
+              <select name="role">
+                <% ['customer','agent','admin'].forEach(function(r) { %>
+                  <option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= r %></option>
+                <% }) %>
+              </select>
+              <button class="btn small" type="submit">Save</button>
+            </form>
+          <% } else { %><span class="muted">you</span><% } %>
+        </td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+<%- include('partials/footer') %>
