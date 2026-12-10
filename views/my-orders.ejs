@@ -2,15 +2,16 @@
 <h1>My orders</h1>
 <% if (!orders.length) { %><p class="muted">You haven't placed any orders yet. <a href="/">Browse the shop</a>.</p><% } %>
 <table>
-  <thead><tr><th>#</th><th>Total</th><th>Status</th><th>Date</th><th></th></tr></thead>
+  <thead><tr><th>#</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th><th></th></tr></thead>
   <tbody>
     <% orders.forEach(function(o) { %>
       <tr>
         <td>#<%= o.id %></td>
         <td><%= money(o.total_cents) %></td>
         <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
+        <td><span class="badge <%= o.payment_status %>"><%= o.payment_status %></span></td>
         <td><%= new Date(o.created_at).toLocaleDateString() %></td>
-        <td><a href="/orders/<%= o.id %>">View</a></td>
+        <td><a href="/orders/<%= o.id %>">View</a><% if (o.payment_status !== 'paid' && o.status !== 'cancelled') { %> · <a href="/orders/<%= o.id %>">Pay now</a><% } %></td>
       </tr>
     <% }) %>
   </tbody>
