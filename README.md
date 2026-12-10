@@ -120,8 +120,9 @@ Notes:
 
 - Render's free web service sleeps after inactivity and can take ~30–60
   seconds to wake on the first visit. The free Postgres plan is the right
-  size for getting started; Render's free databases currently expire after
-  90 days, so upgrade the database plan before then if the shop is live.
+  size for getting started; the free database created for this shop
+  expires 2027-01-09 (about 30 days after creation), so upgrade the
+  database plan before then if the shop is live.
 - Nothing is seeded into the production database. The shop starts empty.
 
 ## First-run steps (after deploy)
@@ -129,7 +130,13 @@ Notes:
 1. Open the shop URL and **create the first account** — it becomes the
    **admin** automatically.
 2. Log in, go to **Inventory**, and add your real products (name, price,
-   stock, low-stock level).
+   stock, low-stock level). For each product you can pick a photo straight
+   from your phone or laptop ("Photo from your device") or paste an image
+   URL instead. Photos must be JPG, PNG, WebP or GIF and under 5MB. Note:
+   on Render's free tier, uploaded photos live on the server's disk and
+   are lost when the service redeploys or restarts; for photos that must
+   survive redeploys, move them to durable storage (for example
+   Cloudinary) later.
 3. In **Settings**, set the shop name, tagline, currency and accent colour.
 4. Share the shop URL with customers — they click **Create account**,
    then shop and place orders.
