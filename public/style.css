@@ -55,6 +55,9 @@ td .actions, .actions form { display: inline-block; margin-right: 0.4rem; }
 .badge.admin { background: #ede9fe; }
 .badge.agent { background: #dbeafe; }
 .badge.customer { background: #e5e7eb; }
+.badge.paid { background: #d1fae5; }
+.badge.failed { background: #fee2e2; }
+.badge.unpaid { background: #e5e7eb; }
 .badge.low { background: #fee2e2; color: #b91c1c; }
 .chat { margin-bottom: 1rem; }
 .chat-log { max-height: 260px; overflow-y: auto; border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.75rem; background: #f9fafb; margin-bottom: 0.75rem; }
