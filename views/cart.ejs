@@ -1,0 +1,28 @@
+<%- include('partials/header') %>
+<h1>Your cart</h1>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+<% if (!cart.lines.length) { %>
+  <p class="muted">Your cart is empty. <a href="/">Browse the shop</a>.</p>
+<% } else { %>
+  <table>
+    <thead><tr><th>Product</th><th>Price</th><th>Qty</th><th>Total</th><th></th></tr></thead>
+    <tbody>
+      <% cart.lines.forEach(function(l) { %>
+        <tr>
+          <td><%= l.name %></td>
+          <td><%= money(l.price_cents) %></td>
+          <td><%= l.qty %></td>
+          <td><%= money(l.lineTotal) %></td>
+          <td><form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><button class="linklike" type="submit">Remove</button></form></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <p class="total">Total: <strong><%= money(cart.total) %></strong></p>
+  <% if (user) { %>
+    <form method="POST" action="/checkout"><button class="btn" type="submit">Place order</button></form>
+  <% } else { %>
+    <p><a class="btn" href="/login">Log in to place your order</a> or <a href="/register">create an account</a>.</p>
+  <% } %>
+<% } %>
+<%- include('partials/footer') %>
