@@ -24,6 +24,11 @@ tickets from a host dashboard.
   replies** for staff.
 - **Customizable UI** — shop name, tagline, currency, accent colour and an
   announcement banner, all editable in Settings (admin).
+- **Payments (Paystack)** — customers pay unpaid orders with Ghana mobile
+  money (MTN MoMo, Vodafone Cash, AirtelTigo Money) or a bank debit card
+  on Paystack's hosted checkout. Orders show `unpaid` / `paid` /
+  `failed`; an order is marked paid only after server-side verification.
+  See "Payments with Paystack" below.
 
 ## Tech
 
@@ -32,6 +37,74 @@ Node.js + Express, server-rendered pages (EJS), Postgres for all data
 cookies. There is no SQLite anywhere — Render's free filesystem is
 ephemeral, so accounts and orders must live in Postgres to survive
 restarts.
+
+## Payments with Paystack (Ghana mobile money + bank cards)
+
+Customers pay on Paystack's hosted checkout page with **MTN MoMo,
+Vodafone Cash, AirtelTigo Money or a Ghana bank debit card**. No card or
+MoMo PIN data ever touches this server — Paystack collects it and sends
+the customer back here. An order is marked **paid** only after this
+server verifies the transaction with Paystack and the amount matches the
+order total exactly.
+
+- **Currency:** payments are charged in **GHS**. Set the shop currency to
+  `GHS` in **Settings** so prices show in cedis. Amounts are stored in
+  cents, which for GHS is pesewas (1 cedi = 100 pesewas), so the order
+  total goes to Paystack unchanged.
+- **Paying:** on **My Orders** or an order page, an unpaid order shows a
+  **Pay now** button. Orders can still be placed unpaid (for example pay
+  on delivery) — payment is a separate step, and the host can still
+  accept, edit or cancel an unpaid order.
+- **Payment status:** every order carries `unpaid`, `paid` or `failed`,
+  shown on the host dashboard (paid/unpaid counts and paid revenue), the
+  admin order list and detail pages, and the customer's My Orders page.
+  A failed payment leaves the order unpaid and the customer can retry.
+
+### Enable payments (owner steps)
+
+1. **Sign up at Paystack** — https://dashboard.paystack.com — and
+   complete the business profile for Ghana. In **Test Mode**, open
+   **Settings → API Keys & Webhooks** and copy the **Test Secret Key**
+   (`sk_test_...`).
+2. **Set the key on Render** — open the web service in the Render
+   Dashboard → **Environment** → add `PAYSTACK_SECRET_KEY` with the test
+   key, then save (the service redeploys). For local testing, put the
+   same key in `.env`.
+3. **Set the shop currency to GHS** in the shop's **Settings** page.
+4. **Webhook (optional but recommended)** — in the same Paystack
+   settings page, set the **Webhook URL** to
+   `https://<your-render-service-url>/payment/webhook` and copy the
+   **webhook signing secret** into the `PAYSTACK_WEBHOOK_SECRET`
+   environment variable on Render. The webhook marks orders paid even if
+   the customer closes the browser before the redirect back. Without it,
+   payment is confirmed from the redirect callback alone. If no webhook
+   secret is set, the secret key is used to verify webhook signatures.
+5. **Test it** — in test mode, pay with Paystack's test card
+   `4084084084084081` (any future expiry, CVV `408`) or test mobile
+   money through the simulated MoMo prompt on the checkout page. Confirm
+   the order shows **paid** on the dashboard.
+6. **Go live** — switch Paystack to **Live Mode**, copy the **Live
+   Secret Key** (`sk_live_...`), replace `PAYSTACK_SECRET_KEY` on Render,
+   and update the webhook URL/secret from the live settings page if you
+   use webhooks. Never paste a live key into chat, a file, or git.
+
+### How it works (technical)
+
+- `POST /orders/:id/pay` — initializes a Paystack transaction
+  (`POST https://api.paystack.co/transaction/initialize`, amount in
+  pesewas, `currency: GHS`, `channels: ["card", "mobile_money"]`) and
+  redirects the customer to `authorization_url`.
+- `GET /payment/callback?reference=...` — Paystack redirects here after
+  checkout; the server verifies the transaction
+  (`GET https://api.paystack.co/transaction/verify/:reference`) and
+  marks the order paid only when `data.status` is `success`, the
+  currency is GHS and the amount matches the order total.
+- `POST /payment/webhook` — Paystack sends `charge.success` events;
+  the `x-paystack-signature` header (HMAC-SHA512 of the raw body) is
+  verified before the order is marked paid.
+- Configuration is only through environment variables
+  (`PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET`). No keys are
+  hardcoded or committed.
 
 ## Deploy on Render (free tier)
 
@@ -84,9 +157,10 @@ npm start              # http://localhost:3000
 ## Files
 
 - `server.js` — the whole app (routes, auth, shop, orders, inventory,
-  tickets, settings, assistant API)
+  tickets, settings, assistant API, Paystack payments)
 - `db.js` — Postgres pool, schema, settings
 - `lib/ai.js` — rule-based assistant + draft replies (no external key)
+- `lib/paystack.js` — Paystack initialize / verify / webhook signature
 - `views/` — EJS pages; `public/style.css` — styling
 - `scripts/seed.js` — optional sample products (manual only)
 - `render.yaml` — Render Blueprint (web service + Postgres)
