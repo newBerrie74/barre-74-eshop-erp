@@ -1,0 +1,15 @@
+<%- include('partials/header') %>
+<% if (placed) { %><p class="alert ok">Thanks — your order was placed. We'll review it shortly.</p><% } %>
+<h1>Order #<%= order.id %></h1>
+<p>Customer: <strong><%= order.customer_name %></strong> · Status: <span class="badge <%= order.status %>"><%= order.status %></span> · Placed <%= new Date(order.created_at).toLocaleString() %></p>
+<table>
+  <thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
+  <tbody>
+    <% items.forEach(function(item) { %>
+      <tr><td><%= item.name %></td><td><%= money(item.price_cents) %></td><td><%= item.qty %></td><td><%= money(item.price_cents * item.qty) %></td></tr>
+    <% }) %>
+  </tbody>
+</table>
+<p class="total">Total: <strong><%= money(order.total_cents) %></strong></p>
+<p><a href="/support">Questions about this order? Open a support ticket</a></p>
+<%- include('partials/footer') %>
