@@ -1,7 +1,7 @@
 <%- include('partials/header') %>
 <h1>Orders</h1>
 <table>
-  <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+  <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th><th>Actions</th></tr></thead>
   <tbody>
     <% orders.forEach(function(o) { %>
       <tr>
@@ -10,6 +10,7 @@
         <td><%= o.items %></td>
         <td><%= money(o.total_cents) %></td>
         <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
+        <td><span class="badge <%= o.payment_status %>"><%= o.payment_status %></span><% if (o.paystack_reference) { %><br><small class="muted"><%= o.paystack_reference %></small><% } %></td>
         <td><%= new Date(o.created_at).toLocaleDateString() %></td>
         <td class="actions">
           <% if (o.status === 'pending') { %>
