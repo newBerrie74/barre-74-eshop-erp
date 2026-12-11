@@ -1,0 +1,10 @@
+<%- include('partials/header') %>
+<h1>Log in with a code</h1>
+<p class="muted">Enter the email or phone number on your account and we will send you a 6-digit confirmation code.</p>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+<form method="POST" action="/login/code" class="form">
+  <label>Email or phone number <input type="text" name="identifier" placeholder="you@example.com or 024 123 4567" required></label>
+  <button class="btn" type="submit">Send my code</button>
+</form>
+<p><a href="/login">Log in with your password instead</a></p>
+<%- include('partials/footer') %>
