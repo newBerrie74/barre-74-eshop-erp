@@ -1,6 +1,25 @@
 </main>
 <footer class="footer">
-  <p><%= settings.shop_name %> — <%= settings.tagline || 'Shop with us' %></p>
+  <div class="footer-inner">
+    <div>
+      <h3><%= settings.shop_name %></h3>
+      <p><%= settings.tagline || 'Quality products, delivered to you.' %></p>
+      <p class="muted">Pay securely with MoMo or a bank card, or pay on delivery.</p>
+    </div>
+    <div>
+      <h3>Shop</h3>
+      <a href="/">All products</a>
+      <a href="/cart">Your cart</a>
+      <a href="/orders">My orders</a>
+    </div>
+    <div>
+      <h3>Help</h3>
+      <a href="/support">Support &amp; contact</a>
+      <a href="/login">Log in</a>
+      <a href="/register">Create account</a>
+    </div>
+    <p class="fine">&copy; <%= new Date().getFullYear() %> <%= settings.shop_name %>. All rights reserved.</p>
+  </div>
 </footer>
 </body>
 </html>
