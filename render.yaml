@@ -25,6 +25,16 @@ services:
         sync: false
       - key: PAYSTACK_WEBHOOK_SECRET
         sync: false
+      # Cloudinary keys for durable product photos (free tier). Set them in
+      # the Render Dashboard after creating a free Cloudinary account; until
+      # they are set, photos fall back to the server's ephemeral disk and
+      # are lost on redeploy/restart.
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
 
 databases:
   - name: barre74-db
