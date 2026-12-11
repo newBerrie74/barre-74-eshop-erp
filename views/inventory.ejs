@@ -13,6 +13,7 @@
   <label>Stock <input type="number" name="stock" min="0" value="0"></label>
   <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="5"></label>
   <label>Photo from your device (optional) <input type="file" name="image_file" accept="image/*"></label>
+  <label>More photos (optional, up to 8 — e.g. different colours) <input type="file" name="image_files" accept="image/*" multiple></label>
   <label>Or image URL (optional) <input type="url" name="image_url"></label>
   <button class="btn" type="submit">Add product</button>
 </form>
@@ -40,9 +41,19 @@
               <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="<%= p.low_stock_threshold %>"></label>
               <% if (p.image_url) { %><p><img src="<%= p.image_url %>" alt="<%= p.name %>" style="max-width:120px"></p><% } %>
               <label>New photo from your device <input type="file" name="image_file" accept="image/*"></label>
+              <label>Add more photos (optional, up to 8) <input type="file" name="image_files" accept="image/*" multiple></label>
               <label>Or image URL <input type="url" name="image_url" value="<%= p.image_url %>"></label>
               <button class="btn small" type="submit">Save</button>
             </form>
+            <% if (p.images && p.images.length) { %>
+              <p class="muted">Extra photos:</p>
+              <% p.images.forEach(function(img) { %>
+                <p style="display:flex;gap:0.5rem;align-items:center">
+                  <img src="<%= img.image_url %>" alt="" style="max-width:80px">
+                  <form method="POST" action="/admin/inventory/<%= p.id %>/images/<%= img.id %>/delete" style="display:inline"><button class="linklike danger" type="submit">Remove</button></form>
+                </p>
+              <% }) %>
+            <% } %>
           </details>
           <form method="POST" action="/admin/inventory/<%= p.id %>/delete" onsubmit="return confirm('Delete this product?');"><button class="linklike danger" type="submit">Delete</button></form>
         </td>
