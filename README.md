@@ -132,7 +132,9 @@ Notes:
 2. Log in, go to **Inventory**, and add your real products (name, price,
    stock, low-stock level). For each product you can pick a photo straight
    from your phone or laptop ("Photo from your device") or paste an image
-   URL instead. Photos must be JPG, PNG, WebP or GIF and under 5MB.
+   URL instead. Photos must be JPG, PNG, WebP or GIF and under 5MB. You can
+   also add up to 8 extra photos per product ("More photos") — for example
+   different colours — and customers can browse them on the product page.
    **Durable photos:** by default uploads are stored on the server's disk,
    and on Render's free tier they are lost when the service redeploys or
    restarts. To make photos survive redeploys, create a free account at
