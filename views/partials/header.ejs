@@ -27,9 +27,11 @@
         <a href="/admin/users">Users</a>
         <a href="/admin/settings">Settings</a>
       <% } %>
+      <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
       <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out (<%= user.name %>)</button></form>
     <% } else { %>
       <a href="/login">Log in</a>
+      <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
       <a href="/register" class="btn">Create account</a>
     <% } %>
   </nav>
