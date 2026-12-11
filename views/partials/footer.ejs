@@ -21,5 +21,21 @@
     <p class="fine">&copy; <%= new Date().getFullYear() %> <%= settings.shop_name %>. All rights reserved.</p>
   </div>
 </footer>
+<script>
+// If a product photo fails to load (for example it was lost in an old
+// redeploy), show a tidy placeholder instead of a broken-image icon.
+(function () {
+  function fix(img) {
+    var ph = document.createElement('div');
+    ph.className = 'img-fallback';
+    ph.textContent = 'Photo coming soon';
+    img.replaceWith(ph);
+  }
+  document.querySelectorAll('img').forEach(function (img) {
+    if (img.complete && img.naturalWidth === 0) fix(img);
+    else img.addEventListener('error', function () { fix(img); });
+  });
+})();
+</script>
 </body>
 </html>
