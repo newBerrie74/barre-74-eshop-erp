@@ -1,0 +1,58 @@
+<%- include('partials/header') %>
+<a class="back-link" href="/">&larr; Back to shop</a>
+<% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
+<section class="product-detail">
+  <div class="product-media">
+    <% if (product.image_url) { %><img src="<%= product.image_url %>" alt="<%= product.name %>"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+  </div>
+  <div class="product-info">
+    <h1><%= product.name %></h1>
+    <p class="price"><%= money(product.price_cents) %></p>
+    <% if (product.stock > 0) { %>
+      <p class="stock <%= product.stock <= product.low_stock_threshold ? 'low' : 'ok' %>"><%= product.stock %> in stock<% if (product.stock <= product.low_stock_threshold) { %> — order soon<% } %></p>
+    <% } else { %>
+      <p class="stock out">Out of stock</p>
+    <% } %>
+    <% if (product.description) { %><p class="desc"><%= product.description %></p><% } %>
+    <% if (product.stock > 0) { %>
+      <form method="POST" action="/cart/add" class="buy-box">
+        <input type="hidden" name="productId" value="<%= product.id %>">
+        <div class="row">
+          <label for="qty">Quantity</label>
+          <input id="qty" type="number" name="qty" value="1" min="1" max="<%= product.stock %>">
+        </div>
+        <button class="btn" type="submit">Add to cart</button>
+        <a class="btn outline" href="/cart">View cart</a>
+      </form>
+    <% } %>
+    <p class="muted">Secure checkout with MoMo or a bank card — or pay on delivery.</p>
+  </div>
+</section>
+
+<% if (related.length) { %>
+  <div class="section-title"><h2>You may also like</h2></div>
+  <div class="grid">
+    <% related.forEach(function(p) { %>
+      <article class="card">
+        <a class="card-media" href="/products/<%= p.id %>">
+          <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+          <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } %>
+        </a>
+        <div class="card-body">
+          <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
+          <p class="price"><%= money(p.price_cents) %></p>
+          <% if (p.stock > 0) { %>
+            <form method="POST" action="/cart/add" class="card-actions">
+              <input type="hidden" name="productId" value="<%= p.id %>">
+              <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" aria-label="Quantity">
+              <button class="btn" type="submit">Add to cart</button>
+            </form>
+          <% } else { %>
+            <p class="stock out">Out of stock</p>
+          <% } %>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+<% } %>
+<%- include('partials/footer') %>
