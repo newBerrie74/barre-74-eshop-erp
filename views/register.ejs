@@ -1,12 +1,37 @@
 <%- include('partials/header') %>
+<script src="/password-toggle.js" defer></script>
 <h1>Create an account</h1>
-<p class="muted">Create an account to shop at <%= settings.shop_name %>. The very first account created on a fresh shop becomes the admin.</p>
+<p class="muted">Create an account to shop at <%= settings.shop_name %>. Register with your email or your phone number — one is enough. The very first account created on a fresh shop becomes the admin.</p>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
-<form method="POST" action="/register" class="form">
-  <label>Name <input type="text" name="name" required></label>
-  <label>Email <input type="email" name="email" required></label>
-  <label>Password <input type="password" name="password" minlength="6" required></label>
+<form method="POST" action="/register" class="form" id="registerForm">
+  <label>Name <input type="text" name="name" value="<%= values.name || '' %>" required></label>
+  <label>Email <input type="email" name="email" value="<%= values.email || '' %>" placeholder="you@example.com"></label>
+  <label>Phone number <input type="tel" name="phone" value="<%= values.phone || '' %>" placeholder="024 123 4567"></label>
+  <label>Password
+    <span class="password-field">
+      <input type="password" name="password" id="password" minlength="6" required>
+      <button type="button" class="btn ghost small" data-toggle-password="password">Show</button>
+    </span>
+  </label>
+  <label>Confirm password
+    <span class="password-field">
+      <input type="password" name="confirm_password" id="confirm_password" minlength="6" required>
+      <button type="button" class="btn ghost small" data-toggle-password="confirm_password">Show</button>
+    </span>
+  </label>
+  <p class="alert" id="passwordMismatch" hidden>The two passwords do not match.</p>
   <button class="btn" type="submit">Create account</button>
 </form>
 <p>Already have an account? <a href="/login">Log in</a>.</p>
+<script>
+  // Warn before submitting if the two passwords differ (the server checks too).
+  document.getElementById('registerForm').addEventListener('submit', function (ev) {
+    var pw = document.getElementById('password').value;
+    var confirm = document.getElementById('confirm_password').value;
+    if (pw !== confirm) {
+      ev.preventDefault();
+      document.getElementById('passwordMismatch').hidden = false;
+    }
+  });
+</script>
 <%- include('partials/footer') %>
