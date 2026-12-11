@@ -152,6 +152,35 @@ Notes:
 5. To give someone staff access: **Users → change their role** to agent
    or admin.
 
+## Accounts: email or phone, confirmation codes
+
+Customers register with an **email or a phone number** (one is enough)
+and a password they type twice to confirm. Password fields have a
+Show/Hide button. Passwords are hashed with **bcrypt** (salted and
+deliberately slow — the standard for passwords; a fast hash like plain
+SHA-256 would let attackers guess billions of passwords per second if
+the database ever leaked). Confirmation codes are stored as SHA-256
+hashes, which is the right tool for short-lived codes.
+
+**Confirmation codes** (verify the email/phone at sign-up, and log in
+with a code instead of a password) switch on per channel when you set
+the sending keys in Render (Dashboard → Environment), then redeploy:
+
+- **Email codes (free):** use Gmail with an app password — Google
+  Account → Security → 2-Step Verification → App passwords — then set
+  `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` (your Gmail
+  address), `SMTP_PASS` (the 16-character app password). Codes are sent
+  from your Gmail.
+- **SMS codes (paid):** create a [Twilio](https://www.twilio.com)
+  account, buy a number, and set `TWILIO_ACCOUNT_SID`,
+  `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` (your Twilio number). Twilio
+  charges per SMS (a few US cents to Ghana).
+
+Until a channel's keys are set, that channel's accounts are created
+verified and code login stays hidden, so the shop keeps working.
+Codes are 6 digits, expire in 10 minutes, allow 5 tries, and a new
+code can be requested once a minute.
+
 ## Optional sample products (local / testing only)
 
 ```sh
