@@ -156,6 +156,9 @@ app.use(async (req, res, next) => {
   }
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'CAD');
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
+  // Cart item count for the header badge (no database hit: the cart lives
+  // in the session).
+  res.locals.cartCount = (req.session.cart || []).reduce((n, i) => n + (i.qty || 0), 0);
   next();
 });
 
@@ -180,7 +183,7 @@ async function cartDetail(req) {
   if (!items.length) return { lines: [], total: 0 };
   const ids = items.map((i) => i.productId);
   const { rows } = await pool.query(
-    'SELECT id, name, price_cents, stock FROM products WHERE id = ANY($1)', [ids]
+    'SELECT id, name, price_cents, stock, image_url FROM products WHERE id = ANY($1)', [ids]
   );
   const lines = items.map((i) => {
     const p = rows.find((r) => r.id === i.productId);
@@ -230,11 +233,27 @@ app.post('/logout', (req, res) => {
 
 // ---- shop ----------------------------------------------------------------
 app.get('/', async (req, res) => {
-  const { rows: products } = await pool.query(
-    'SELECT * FROM products ORDER BY created_at DESC'
+  const q = (req.query.q || '').trim();
+  const { rows: products } = q
+    ? await pool.query(
+        'SELECT * FROM products WHERE name ILIKE $1 OR description ILIKE $1 ORDER BY created_at DESC',
+        [`%${q}%`]
+      )
+    : await pool.query('SELECT * FROM products ORDER BY created_at DESC');
+  const cart = await cartDetail(req);
+  res.render('shop', { products, cart, error: req.query.error || null, q });
+});
+
+// Product detail page: big photo, description, stock and quantity picker.
+app.get('/products/:id', async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM products WHERE id = $1', [req.params.id]);
+  const product = rows[0];
+  if (!product) return res.status(404).send('Product not found.');
+  const { rows: related } = await pool.query(
+    'SELECT * FROM products WHERE id != $1 ORDER BY created_at DESC LIMIT 4', [product.id]
   );
   const cart = await cartDetail(req);
-  res.render('shop', { products, cart, error: req.query.error || null });
+  res.render('product', { product, related, cart, error: req.query.error || null });
 });
 
 app.post('/cart/add', async (req, res) => {
