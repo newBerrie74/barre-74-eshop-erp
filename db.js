@@ -16,11 +16,50 @@ const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE,
+  email TEXT UNIQUE,
+  phone TEXT,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('admin', 'agent', 'customer')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Phone/email account columns for shops created before phone sign-up.
+-- Accounts register with an email OR a phone number (one is enough), so
+-- email is no longer required. Accounts that already existed when the
+-- verified flags were first added count as verified (one-time backfill
+-- inside the DO block, so new unverified accounts stay unverified).
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique ON users(phone) WHERE phone IS NOT NULL;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'users' AND column_name = 'email_verified') THEN
+    ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+    UPDATE users SET email_verified = TRUE WHERE email IS NOT NULL;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'users' AND column_name = 'phone_verified') THEN
+    ALTER TABLE users ADD COLUMN phone_verified BOOLEAN NOT NULL DEFAULT FALSE;
+  END IF;
+END $$;
+
+-- One-time confirmation codes for verifying an email/phone at sign-up
+-- and for logging in with a code. Only the SHA-256 hash of the code is
+-- stored, never the code itself.
+CREATE TABLE IF NOT EXISTS verification_codes (
+  id SERIAL PRIMARY KEY,
+  identifier TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register', 'login')),
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS verification_codes_identifier
+  ON verification_codes(identifier, purpose, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS products (
   id SERIAL PRIMARY KEY,
