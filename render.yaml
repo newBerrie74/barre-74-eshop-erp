@@ -35,6 +35,25 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      # Confirmation codes: email codes need SMTP (e.g. Gmail + app
+      # password), SMS codes need Twilio. Until these are set, accounts
+      # are created verified and code login stays hidden.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM
+        sync: false
 
 databases:
   - name: barre74-db
