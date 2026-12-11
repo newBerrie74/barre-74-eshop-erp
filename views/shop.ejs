@@ -1,30 +1,63 @@
 <%- include('partials/header') %>
-<h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
+
+<section class="hero">
+  <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
+  <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, or on delivery.</p>
+  <a class="btn" href="#products">Shop now</a>
+</section>
+
+<form class="searchbar" method="GET" action="/">
+  <input type="search" name="q" placeholder="Search products…" value="<%= typeof q !== 'undefined' ? q : '' %>">
+  <button class="btn" type="submit">Search</button>
+</form>
+
 <% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
-<% if (cart && cart.lines.length) { %>
-  <p><a class="btn" href="/cart">View cart (<%= cart.lines.length %> item<%= cart.lines.length > 1 ? 's' : '' %> — <%= money(cart.total) %>)</a></p>
-<% } %>
+
+<section class="trust">
+  <div class="trust-item"><strong>Secure payments</strong><span>Pay with MTN MoMo, Vodafone Cash, AirtelTigo or a bank card.</span></div>
+  <div class="trust-item"><strong>Pay on delivery</strong><span>Order now and pay when your goods arrive.</span></div>
+  <div class="trust-item"><strong>Here to help</strong><span>Questions about an order? Open a support ticket any time.</span></div>
+</section>
+
+<div class="section-title" id="products">
+  <h2><%= (typeof q !== 'undefined' && q) ? 'Results for' : 'All products' %><% if (typeof q !== 'undefined' && q) { %> &ldquo;<%= q %>&rdquo;<% } %></h2>
+  <% if (typeof q !== 'undefined' && q) { %><a href="/">Clear search</a><% } %>
+</div>
+
 <% if (!products.length) { %>
-  <p class="muted">No products listed yet — check back soon.</p>
+  <div class="empty-state">
+    <% if (typeof q !== 'undefined' && q) { %>
+      <p>No products match "<%= q %>". Try a different search.</p>
+      <a class="btn" href="/">Browse all products</a>
+    <% } else { %>
+      <p>No products listed yet — check back soon.</p>
+    <% } %>
+  </div>
 <% } %>
+
 <div class="grid">
   <% products.forEach(function(p) { %>
-    <div class="card">
-      <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>"><% } %>
-      <h2><%= p.name %></h2>
-      <p class="muted"><%= p.description %></p>
-      <p class="price"><%= money(p.price_cents) %></p>
-      <% if (p.stock > 0) { %>
-        <p class="stock ok"><%= p.stock %> in stock</p>
-        <form method="POST" action="/cart/add" class="row">
-          <input type="hidden" name="productId" value="<%= p.id %>">
-          <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>">
-          <button class="btn" type="submit">Add to cart</button>
-        </form>
-      <% } else { %>
-        <p class="stock out">Out of stock</p>
-      <% } %>
-    </div>
+    <article class="card">
+      <a class="card-media" href="/products/<%= p.id %>">
+        <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+        <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } else if (p.stock <= p.low_stock_threshold) { %><span class="ribbon low">Only <%= p.stock %> left</span><% } else if (new Date() - new Date(p.created_at) < 14 * 24 * 3600 * 1000) { %><span class="ribbon">New</span><% } %>
+      </a>
+      <div class="card-body">
+        <h2><a href="/products/<%= p.id %>"><%= p.name %></a></h2>
+        <% if (p.description) { %><p class="card-desc"><%= p.description %></p><% } %>
+        <p class="price"><%= money(p.price_cents) %></p>
+        <% if (p.stock > 0) { %>
+          <p class="stock <%= p.stock <= p.low_stock_threshold ? 'low' : 'ok' %>"><%= p.stock %> in stock</p>
+          <form method="POST" action="/cart/add" class="card-actions">
+            <input type="hidden" name="productId" value="<%= p.id %>">
+            <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" aria-label="Quantity">
+            <button class="btn" type="submit">Add to cart</button>
+          </form>
+        <% } else { %>
+          <p class="stock out">Out of stock</p>
+        <% } %>
+      </div>
+    </article>
   <% }) %>
 </div>
 <%- include('partials/footer') %>
