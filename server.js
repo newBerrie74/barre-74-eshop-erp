@@ -65,11 +65,21 @@ app.use(express.static(path.join(__dirname, 'public')));
 // /uploads/<file> when it is not. On Render's free tier the local disk is
 // ephemeral, so uploaded files are lost on redeploy or restart — set up
 // Cloudinary (free tier, see README) before relying on photos.
-// Only images (JPG, PNG, WebP, GIF) up to 5MB are accepted.
+// Uploads stream straight to disk (never held in RAM), so several large
+// phone photos at once cannot exhaust the free instance's memory.
+// Only images (JPG, PNG, WebP, GIF) up to 10MB each are accepted. The
+// inventory form also shrinks photos in the browser before upload
+// (public/photo-compress.js), so a 4MB phone photo arrives at ~300-500KB.
 const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      cb(null, `tmp-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    },
+  }),
   fileFilter: (req, file, cb) => {
     const okTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
     const okExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
@@ -77,17 +87,21 @@ const upload = multer({
     if (okTypes.includes(file.mimetype) && okExts.includes(ext)) return cb(null, true);
     cb(new Error('Only JPG, PNG, WebP or GIF images are accepted.'));
   },
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
 });
 // Runs the multi-file upload (one cover photo + up to 8 extra photos)
 // and turns a bad file into a plain message instead of a crash, so the
-// admin can pick another photo.
+// admin can pick another photo. Temp files from a failed upload are
+// removed so they never pile up on disk.
 function handleUpload(req, res, next) {
   upload.fields([
     { name: 'image_file', maxCount: 1 },
     { name: 'image_files', maxCount: 8 },
   ])(req, res, (err) => {
     if (err) {
+      for (const list of Object.values(req.files || {})) {
+        for (const f of list || []) fs.unlink(f.path, () => {});
+      }
       return res.status(400).send(
         `Photo upload failed: ${err.message} <a href="/admin/inventory">Back to inventory</a>`
       );
@@ -96,19 +110,24 @@ function handleUpload(req, res, next) {
   });
 }
 // Store an uploaded photo and return its URL. With Cloudinary configured
-// the file goes to the cloud; otherwise it is written to public/uploads.
+// the file goes to the cloud; otherwise the streamed temp file is renamed
+// into place under public/uploads. The temp file is always removed
+// afterwards (uploaded to the cloud, renamed, or on failure).
 // Returns { ok: true, url } or { ok: false, error }.
 async function storePhoto(file) {
   if (!file) return { ok: true, url: '' };
   if (cloudinary.isConfigured()) {
-    return cloudinary.uploadBuffer(file.buffer, file.originalname);
+    const uploaded = await cloudinary.uploadFile(file.path, file.originalname);
+    fs.unlink(file.path, () => {});
+    return uploaded;
   }
   const ext = path.extname(file.originalname || '').toLowerCase();
   const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
   try {
-    await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), file.buffer);
+    await fs.promises.rename(file.path, path.join(UPLOAD_DIR, filename));
     return { ok: true, url: `/uploads/${filename}` };
   } catch (e) {
+    fs.unlink(file.path, () => {});
     return { ok: false, error: `Could not save the photo: ${e.message}` };
   }
 }
