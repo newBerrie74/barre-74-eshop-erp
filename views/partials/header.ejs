@@ -13,7 +13,9 @@
 <% } %>
 <header class="topbar">
   <a class="brand" href="/"><%= settings.shop_name %></a>
-  <nav>
+  <a class="home-btn" href="/">Home</a>
+  <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mainMenu" aria-label="Open menu">&#9776;</button>
+  <nav class="menu-panel" id="mainMenu" aria-label="Main menu">
     <a href="/">Shop</a>
     <% if (user) { %>
       <a href="/orders">My Orders</a>
@@ -27,13 +29,35 @@
         <a href="/admin/users">Users</a>
         <a href="/admin/settings">Settings</a>
       <% } %>
-      <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
+    <% } else { %>
+      <a href="/login">Log in</a>
+      <a href="/register">Create account</a>
+    <% } %>
+  </nav>
+  <div class="topbar-right">
+    <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
+    <% if (user) { %>
       <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out (<%= user.name %>)</button></form>
     <% } else { %>
       <a href="/login">Log in</a>
-      <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
       <a href="/register" class="btn">Create account</a>
     <% } %>
-  </nav>
+  </div>
 </header>
+<script>
+(function () {
+  var btn = document.getElementById('menuBtn');
+  var menu = document.getElementById('mainMenu');
+  if (!btn || !menu) return;
+  function close() { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); }
+  btn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var open = menu.classList.toggle('open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') close(); });
+  document.addEventListener('click', function (e) { if (!menu.contains(e.target)) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+})();
+</script>
 <main class="container">
