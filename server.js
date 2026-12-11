@@ -79,10 +79,14 @@ const upload = multer({
   },
   limits: { fileSize: 5 * 1024 * 1024 },
 });
-// Runs the single-file upload and turns a bad file into a plain message
-// instead of a crash, so the admin can pick another photo.
+// Runs the multi-file upload (one cover photo + up to 8 extra photos)
+// and turns a bad file into a plain message instead of a crash, so the
+// admin can pick another photo.
 function handleUpload(req, res, next) {
-  upload.single('image_file')(req, res, (err) => {
+  upload.fields([
+    { name: 'image_file', maxCount: 1 },
+    { name: 'image_files', maxCount: 8 },
+  ])(req, res, (err) => {
     if (err) {
       return res.status(400).send(
         `Photo upload failed: ${err.message} <a href="/admin/inventory">Back to inventory</a>`
@@ -108,9 +112,26 @@ async function storePhoto(file) {
     return { ok: false, error: `Could not save the photo: ${e.message}` };
   }
 }
-// Best-effort removal of a product photo when it is replaced or its
-// product goes: a Cloudinary image is deleted from the cloud, a local
-// /uploads/ file is deleted from disk. External image URLs are untouched.
+// Store several uploaded photos and return their URLs.
+// Returns { ok: true, urls } or { ok: false, error } (fails fast: if any
+// photo cannot be stored, none are kept).
+async function storePhotoFiles(files) {
+  const urls = [];
+  for (const file of files || []) {
+    const stored = await storePhoto(file);
+    if (!stored.ok) return { ok: false, error: stored.error };
+    urls.push(stored.url);
+  }
+  return { ok: true, urls };
+}
+// Extra gallery photos for a product, in display order.
+async function productImages(productId) {
+  const { rows } = await pool.query(
+    'SELECT id, image_url FROM product_images WHERE product_id = $1 ORDER BY position ASC, id ASC',
+    [productId]
+  );
+  return rows;
+}
 function removePhoto(imageUrl) {
   if (!imageUrl) return;
   if (cloudinary.isCloudinaryUrl(imageUrl)) {
@@ -252,8 +273,9 @@ app.get('/products/:id', async (req, res) => {
   const { rows: related } = await pool.query(
     'SELECT * FROM products WHERE id != $1 ORDER BY created_at DESC LIMIT 4', [product.id]
   );
+  const images = await productImages(product.id);
   const cart = await cartDetail(req);
-  res.render('product', { product, related, cart, error: req.query.error || null });
+  res.render('product', { product, related, images, cart, error: req.query.error || null });
 });
 
 app.post('/cart/add', async (req, res) => {
@@ -277,6 +299,32 @@ app.get('/cart', async (req, res) => {
 app.post('/cart/remove', (req, res) => {
   const productId = parseInt(req.body.productId, 10);
   req.session.cart = cartItems(req).filter((i) => i.productId !== productId);
+  res.redirect('/cart');
+});
+
+// Change a cart line's quantity (plus/minus buttons). Quantity is clamped
+// to available stock; zero removes the line.
+app.post('/cart/update', async (req, res) => {
+  const productId = parseInt(req.body.productId, 10);
+  const qty = parseInt(req.body.qty, 10);
+  req.session.cart = cartItems(req);
+  const line = req.session.cart.find((i) => i.productId === productId);
+  if (!line) return res.redirect('/cart');
+  if (!qty || qty <= 0) {
+    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+    return res.redirect('/cart');
+  }
+  const { rows } = await pool.query('SELECT stock FROM products WHERE id = $1', [productId]);
+  if (!rows.length) {
+    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+    return res.redirect('/cart');
+  }
+  const wanted = Math.min(qty, rows[0].stock);
+  if (wanted <= 0) {
+    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+  } else {
+    line.qty = wanted;
+  }
   res.redirect('/cart');
 });
 
@@ -559,14 +607,17 @@ app.post('/admin/orders/:id/delete', requireStaff, async (req, res) => {
 // ---- inventory (admin) ----------------------------------------------------
 app.get('/admin/inventory', requireAdmin, async (req, res) => {
   const { rows: products } = await pool.query('SELECT * FROM products ORDER BY name');
+  for (const p of products) p.images = await productImages(p.id);
   res.render('inventory', { products });
 });
 
 app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) => {
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  const files = (req.files && req.files.image_file) || [];
+  const extraFiles = (req.files && req.files.image_files) || [];
   let finalImage = image_url || '';
-  if (req.file) {
-    const stored = await storePhoto(req.file);
+  if (files.length) {
+    const stored = await storePhoto(files[0]);
     if (!stored.ok) {
       return res.status(400).send(
         `Photo upload failed: ${stored.error} <a href="/admin/inventory">Back to inventory</a>`
@@ -574,10 +625,24 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
     }
     finalImage = stored.url;
   }
-  await pool.query(
-    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6)',
+  const extras = await storePhotoFiles(extraFiles);
+  if (!extras.ok) {
+    if (finalImage) removePhoto(finalImage);
+    return res.status(400).send(
+      `Photo upload failed: ${extras.error} <a href="/admin/inventory">Back to inventory</a>`
+    );
+  }
+  const { rows } = await pool.query(
+    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
     [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage]
   );
+  const productId = rows[0].id;
+  for (let i = 0; i < extras.urls.length; i++) {
+    await pool.query(
+      'INSERT INTO product_images (product_id, image_url, position) VALUES ($1, $2, $3)',
+      [productId, extras.urls[i], i + 1]
+    );
+  }
   res.redirect('/admin/inventory');
 });
 
@@ -585,9 +650,11 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
   const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
   const oldImage = rows[0] ? rows[0].image_url : '';
+  const files = (req.files && req.files.image_file) || [];
+  const extraFiles = (req.files && req.files.image_files) || [];
   let finalImage = image_url || '';
-  if (req.file) {
-    const stored = await storePhoto(req.file);
+  if (files.length) {
+    const stored = await storePhoto(files[0]);
     if (!stored.ok) {
       return res.status(400).send(
         `Photo upload failed: ${stored.error} <a href="/admin/inventory">Back to inventory</a>`
@@ -595,17 +662,51 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
     }
     finalImage = stored.url;
   }
-  if (req.file && oldImage && oldImage !== finalImage) removePhoto(oldImage);
+  const extras = await storePhotoFiles(extraFiles);
+  if (!extras.ok) {
+    if (files.length && finalImage) removePhoto(finalImage);
+    return res.status(400).send(
+      `Photo upload failed: ${extras.error} <a href="/admin/inventory">Back to inventory</a>`
+    );
+  }
+  if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6 WHERE id=$7',
     [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, req.params.id]
   );
+  const { rows: existing } = await pool.query(
+    'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
+    [req.params.id]
+  );
+  let pos = existing[0].max_pos;
+  for (const url of extras.urls) {
+    pos += 1;
+    await pool.query(
+      'INSERT INTO product_images (product_id, image_url, position) VALUES ($1, $2, $3)',
+      [req.params.id, url, pos]
+    );
+  }
+  res.redirect('/admin/inventory');
+});
+
+// Remove one extra gallery photo (the cover photo is managed by Edit).
+app.post('/admin/inventory/:id/images/:imageId/delete', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT image_url FROM product_images WHERE id = $1 AND product_id = $2',
+    [req.params.imageId, req.params.id]
+  );
+  if (rows[0]) {
+    removePhoto(rows[0].image_url);
+    await pool.query('DELETE FROM product_images WHERE id = $1', [req.params.imageId]);
+  }
   res.redirect('/admin/inventory');
 });
 
 app.post('/admin/inventory/:id/delete', requireAdmin, async (req, res) => {
   const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
   if (rows[0]) removePhoto(rows[0].image_url);
+  const images = await productImages(req.params.id);
+  for (const img of images) removePhoto(img.image_url);
   await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
   res.redirect('/admin/inventory');
 });
