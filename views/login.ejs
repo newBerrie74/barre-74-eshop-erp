@@ -1,10 +1,19 @@
 <%- include('partials/header') %>
+<script src="/password-toggle.js" defer></script>
 <h1>Log in</h1>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
 <form method="POST" action="/login" class="form">
-  <label>Email <input type="email" name="email" required></label>
-  <label>Password <input type="password" name="password" required></label>
+  <label>Email or phone number <input type="text" name="identifier" placeholder="you@example.com or 024 123 4567" required></label>
+  <label>Password
+    <span class="password-field">
+      <input type="password" name="password" id="password" required>
+      <button type="button" class="btn ghost small" data-toggle-password="password">Show</button>
+    </span>
+  </label>
   <button class="btn" type="submit">Log in</button>
 </form>
+<% if (codeLoginAvailable) { %>
+<p><a href="/login/code">Log in with a confirmation code instead</a></p>
+<% } %>
 <p>No account yet? <a href="/register">Create one</a>.</p>
 <%- include('partials/footer') %>
