@@ -14,7 +14,12 @@
           <% if (l.image_url) { %><a href="/products/<%= l.id %>"><img src="<%= l.image_url %>" alt="<%= l.name %>"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
           <div class="cart-item-info">
             <h3><a href="/products/<%= l.id %>"><%= l.name %></a></h3>
-            <p><%= money(l.price_cents) %> each &times; <%= l.qty %></p>
+            <p><%= money(l.price_cents) %> each</p>
+            <div class="qty-stepper">
+              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="qty" value="<%= l.qty - 1 %>"><button class="stepper-btn" type="submit" aria-label="Decrease quantity">&minus;</button></form>
+              <span class="qty-value"><%= l.qty %></span>
+              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="qty" value="<%= l.qty + 1 %>"><button class="stepper-btn" type="submit" aria-label="Increase quantity" <%= l.qty >= l.stock ? 'disabled' : '' %>>+</button></form>
+            </div>
             <form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><button class="linklike danger" type="submit">Remove</button></form>
           </div>
           <div class="cart-item-total"><%= money(l.lineTotal) %></div>
