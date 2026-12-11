@@ -6,6 +6,7 @@ const express = require('express');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
@@ -13,6 +14,7 @@ const { pool, initDb, getSettings, setSettings, money } = require('./db');
 const { assistantReply, draftReply } = require('./lib/ai');
 const paystack = require('./lib/paystack');
 const cloudinary = require('./lib/cloudinary');
+const notify = require('./lib/notify');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -233,38 +235,290 @@ async function cartDetail(req) {
 }
 
 // ---- auth ----------------------------------------------------------------
-app.get('/register', (req, res) => res.render('register', { error: null }));
-app.post('/register', async (req, res) => {
-  const { name, email, password } = req.body;
-  if (!name || !email || !password || password.length < 6) {
-    return res.render('register', { error: 'Please fill in all fields (password at least 6 characters).' });
+// Accounts register with an email OR a phone number (or both) and a
+// password. Passwords are hashed with bcrypt (salted and deliberately
+// slow, which is what makes password hashing safe). When email (SMTP) or
+// SMS (Twilio) is configured, the new account must confirm a 6-digit
+// code sent to that email/phone before it can be used, and customers can
+// also log in with a code instead of a password. Until those keys are
+// set, accounts are created verified, exactly as before.
+function normalizeEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  return email || null;
+}
+
+function normalizePhone(value) {
+  let phone = String(value || '').replace(/[\s()-]/g, '');
+  if (!phone) return null;
+  if (/^0\d{9}$/.test(phone)) phone = `+233${phone.slice(1)}`; // Ghana local format
+  return phone;
+}
+
+function looksLikeEmail(value) {
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value || '');
+}
+
+async function findUserByIdentifier(identifier) {
+  if (looksLikeEmail(identifier)) {
+    const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [
+      normalizeEmail(identifier),
+    ]);
+    return rows[0] || null;
   }
+  const { rows } = await pool.query('SELECT * FROM users WHERE phone = $1', [
+    normalizePhone(identifier),
+  ]);
+  return rows[0] || null;
+}
+
+// Confirmation codes are short-lived, so a fast SHA-256 hash is the right
+// tool for storing them (unlike passwords, which use bcrypt above).
+function hashCode(code) {
+  return crypto.createHash('sha256').update(String(code)).digest('hex');
+}
+
+// Create and send a 6-digit code. Returns { ok } or { ok: false, error }.
+async function issueCode(identifier, purpose, shopName) {
+  const { rows: recent } = await pool.query(
+    `SELECT created_at FROM verification_codes
+     WHERE identifier = $1 AND purpose = $2 AND created_at > now() - interval '60 seconds'
+     ORDER BY created_at DESC LIMIT 1`,
+    [identifier, purpose]
+  );
+  if (recent.length) {
+    return { ok: false, error: 'A code was just sent. Wait a minute before asking for another.' };
+  }
+  const code = String(crypto.randomInt(100000, 1000000));
+  await pool.query('DELETE FROM verification_codes WHERE identifier = $1 AND purpose = $2', [
+    identifier,
+    purpose,
+  ]);
+  await pool.query(
+    `INSERT INTO verification_codes (identifier, purpose, code_hash, expires_at)
+     VALUES ($1, $2, $3, now() + interval '10 minutes')`,
+    [identifier, purpose, hashCode(code)]
+  );
+  const sent = looksLikeEmail(identifier)
+    ? await notify.sendEmailCode(identifier, code, shopName)
+    : await notify.sendSmsCode(identifier, code, shopName);
+  if (!sent.ok) {
+    console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
+    return { ok: false, error: 'We could not send the code. Check the address and try resending.' };
+  }
+  return { ok: true };
+}
+
+// Check a code the customer typed. Returns { ok } or { ok: false, error }.
+async function checkCode(identifier, purpose, code) {
+  const { rows } = await pool.query(
+    `SELECT * FROM verification_codes
+     WHERE identifier = $1 AND purpose = $2 ORDER BY created_at DESC LIMIT 1`,
+    [identifier, purpose]
+  );
+  const row = rows[0];
+  if (!row || new Date(row.expires_at) < new Date()) {
+    return { ok: false, error: 'That code has expired. Ask for a new one.' };
+  }
+  if (row.attempts >= 5) {
+    return { ok: false, error: 'Too many wrong tries. Ask for a new code.' };
+  }
+  const given = Buffer.from(hashCode(String(code || '').trim()));
+  const stored = Buffer.from(row.code_hash);
+  if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) {
+    await pool.query('UPDATE verification_codes SET attempts = attempts + 1 WHERE id = $1', [
+      row.id,
+    ]);
+    return { ok: false, error: 'That code is not right. Check it and try again.' };
+  }
+  await pool.query('DELETE FROM verification_codes WHERE identifier = $1 AND purpose = $2', [
+    identifier,
+    purpose,
+  ]);
+  return { ok: true };
+}
+
+// Which channel (if any) must confirm a code for this account right now?
+function channelToVerify(email, phone) {
+  if (email && notify.emailConfigured()) return email;
+  if (phone && notify.smsConfigured()) return phone;
+  return null;
+}
+
+app.get('/register', (req, res) => res.render('register', { error: null, values: {} }));
+app.post('/register', async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = normalizeEmail(req.body.email);
+  const phone = normalizePhone(req.body.phone);
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password || '');
+  const values = { name, email: email || '', phone: phone || '' };
+  const fail = (error) => res.render('register', { error, values });
+
+  if (!name) return fail('Please enter your name.');
+  if (!email && !phone) return fail('Enter an email address or a phone number (one is enough).');
+  if (email && !looksLikeEmail(email)) return fail('That email address does not look right.');
+  if (phone && !/^\+?\d{9,15}$/.test(phone)) return fail('That phone number does not look right.');
+  if (password.length < 6) return fail('Password must be at least 6 characters.');
+  if (password !== confirm) return fail('The two passwords do not match. Type them again.');
+
   try {
     const count = await pool.query('SELECT COUNT(*)::int AS n FROM users');
     const role = count.rows[0].n === 0 ? 'admin' : 'customer'; // first account = admin
     const hash = await bcrypt.hash(password, 10);
+    const verifyChannel = channelToVerify(email, phone);
     const { rows } = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id',
-      [name.trim(), email.trim().toLowerCase(), hash, role]
+      `INSERT INTO users (name, email, phone, email_verified, phone_verified, password_hash, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [
+        name,
+        email,
+        phone,
+        Boolean(email) && verifyChannel !== email,
+        Boolean(phone) && verifyChannel !== phone,
+        hash,
+        role,
+      ]
     );
+    if (verifyChannel) {
+      const issued = await issueCode(verifyChannel, 'register', res.locals.settings.shop_name);
+      const notice = issued.ok
+        ? `We sent a 6-digit code to ${verifyChannel}. Enter it to finish creating your account.`
+        : issued.error;
+      return res.render('verify', {
+        identifier: verifyChannel,
+        purpose: 'register',
+        error: issued.ok ? null : issued.error,
+        notice: issued.ok ? notice : null,
+      });
+    }
     req.session.userId = rows[0].id;
     res.redirect(role === 'admin' ? '/dashboard' : '/');
   } catch (e) {
-    if (e.code === '23505') return res.render('register', { error: 'That email already has an account. Try logging in.' });
+    if (e.code === '23505') {
+      return fail('That email or phone number already has an account. Try logging in.');
+    }
     throw e;
   }
 });
 
-app.get('/login', (req, res) => res.render('login', { error: null }));
-app.post('/login', async (req, res) => {
-  const { email, password } = req.body;
-  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [email.trim().toLowerCase()]);
-  const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-    return res.render('login', { error: 'Wrong email or password.' });
+app.get('/verify', (req, res) => {
+  const identifier = String(req.query.identifier || '');
+  const purpose = req.query.purpose === 'login' ? 'login' : 'register';
+  res.render('verify', { identifier, purpose, error: null, notice: null });
+});
+
+app.post('/verify', async (req, res) => {
+  const identifier = looksLikeEmail(req.body.identifier)
+    ? normalizeEmail(req.body.identifier)
+    : normalizePhone(req.body.identifier);
+  const purpose = req.body.purpose === 'login' ? 'login' : 'register';
+  const result = await checkCode(identifier, purpose, req.body.code);
+  if (!result.ok) {
+    return res.render('verify', { identifier, purpose, error: result.error, notice: null });
+  }
+  const user = await findUserByIdentifier(identifier);
+  if (!user) {
+    return res.render('verify', {
+      identifier,
+      purpose,
+      error: 'We could not find that account. Try registering again.',
+      notice: null,
+    });
+  }
+  if (looksLikeEmail(identifier)) {
+    await pool.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
+  } else {
+    await pool.query('UPDATE users SET phone_verified = TRUE WHERE id = $1', [user.id]);
   }
   req.session.userId = user.id;
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
+});
+
+app.post('/verify/resend', async (req, res) => {
+  const identifier = looksLikeEmail(req.body.identifier)
+    ? normalizeEmail(req.body.identifier)
+    : normalizePhone(req.body.identifier);
+  const purpose = req.body.purpose === 'login' ? 'login' : 'register';
+  const user = await findUserByIdentifier(identifier);
+  if (!user) {
+    return res.render('verify', {
+      identifier,
+      purpose,
+      error: 'We could not find that account. Try registering again.',
+      notice: null,
+    });
+  }
+  const issued = await issueCode(identifier, purpose, res.locals.settings.shop_name);
+  res.render('verify', {
+    identifier,
+    purpose,
+    error: issued.ok ? null : issued.error,
+    notice: issued.ok ? `A new code was sent to ${identifier}.` : null,
+  });
+});
+
+app.get('/login', (req, res) =>
+  res.render('login', {
+    error: null,
+    codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
+  })
+);
+app.post('/login', async (req, res) => {
+  const identifier = String(req.body.identifier || req.body.email || '').trim();
+  const password = String(req.body.password || '');
+  const fail = (error) =>
+    res.render('login', {
+      error,
+      codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
+    });
+  const user = await findUserByIdentifier(identifier);
+  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    return fail('Wrong email/phone or password.');
+  }
+  // Account exists but never confirmed its code: send a fresh one.
+  const channel = looksLikeEmail(identifier) ? user.email : user.phone;
+  const verified = looksLikeEmail(identifier) ? user.email_verified : user.phone_verified;
+  const providerReady = looksLikeEmail(identifier)
+    ? notify.emailConfigured()
+    : notify.smsConfigured();
+  if (channel && !verified && providerReady) {
+    const issued = await issueCode(channel, 'register', res.locals.settings.shop_name);
+    return res.render('verify', {
+      identifier: channel,
+      purpose: 'register',
+      error: issued.ok ? null : issued.error,
+      notice: issued.ok
+        ? `Your account still needs confirming. We sent a 6-digit code to ${channel}.`
+        : null,
+    });
+  }
+  req.session.userId = user.id;
+  res.redirect(user.role === 'customer' ? '/' : '/dashboard');
+});
+
+// Log in with a confirmation code instead of a password.
+app.get('/login/code', (req, res) => res.render('login-code', { error: null }));
+app.post('/login/code', async (req, res) => {
+  const raw = String(req.body.identifier || '').trim();
+  const identifier = looksLikeEmail(raw) ? normalizeEmail(raw) : normalizePhone(raw);
+  if (!identifier) return res.render('login-code', { error: 'Enter your email or phone number.' });
+  const providerReady = looksLikeEmail(identifier)
+    ? notify.emailConfigured()
+    : notify.smsConfigured();
+  if (!providerReady) {
+    return res.render('login-code', {
+      error: 'Code login is not set up on this shop yet. Please log in with your password.',
+    });
+  }
+  const user = await findUserByIdentifier(identifier);
+  if (user) await issueCode(identifier, 'login', res.locals.settings.shop_name);
+  // Same message either way, so this never reveals whether an account exists.
+  res.render('verify', {
+    identifier,
+    purpose: 'login',
+    error: null,
+    notice: `If an account exists for ${identifier}, a 6-digit code is on its way.`,
+  });
 });
 
 app.post('/logout', (req, res) => {
