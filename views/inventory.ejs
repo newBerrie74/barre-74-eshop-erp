@@ -1,5 +1,10 @@
 <%- include('partials/header') %>
 <h1>Inventory</h1>
+<% if (photoStorage === 'cloud') { %>
+  <p class="muted">Photos are stored in the cloud and survive restarts and redeploys.</p>
+<% } else { %>
+  <p class="muted">Photos are stored on this server for now and will be lost on a redeploy — set the Cloudinary keys (see README) to keep them permanently.</p>
+<% } %>
 <h2>Add a product</h2>
 <form method="POST" action="/admin/inventory/add" class="form" enctype="multipart/form-data">
   <label>Name <input type="text" name="name" required></label>
