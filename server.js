@@ -12,6 +12,7 @@ const multer = require('multer');
 const { pool, initDb, getSettings, setSettings, money } = require('./db');
 const { assistantReply, draftReply } = require('./lib/ai');
 const paystack = require('./lib/paystack');
+const cloudinary = require('./lib/cloudinary');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -59,20 +60,16 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Product photo uploads: files picked on the admin's phone or laptop are
-// stored under public/uploads and served as /uploads/<file>. Only images
-// (JPG, PNG, WebP, GIF) up to 5MB are accepted. Note: on Render's free
-// tier the disk is ephemeral, so uploaded files are lost on redeploy or
-// restart; a durable store (for example Cloudinary) is the later upgrade.
+// stored in Cloudinary when CLOUDINARY_* is set (durable: photos survive
+// redeploys and restarts), and fall back to public/uploads served as
+// /uploads/<file> when it is not. On Render's free tier the local disk is
+// ephemeral, so uploaded files are lost on redeploy or restart — set up
+// Cloudinary (free tier, see README) before relying on photos.
+// Only images (JPG, PNG, WebP, GIF) up to 5MB are accepted.
 const UPLOAD_DIR = path.join(__dirname, 'public', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: UPLOAD_DIR,
-    filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname || '').toLowerCase();
-      cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
-    },
-  }),
+  storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
     const okTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
     const okExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
@@ -94,9 +91,33 @@ function handleUpload(req, res, next) {
     next();
   });
 }
-// Best-effort removal of a locally uploaded photo when its product goes.
-function removeLocalPhoto(imageUrl) {
-  if (!imageUrl || !imageUrl.startsWith('/uploads/')) return;
+// Store an uploaded photo and return its URL. With Cloudinary configured
+// the file goes to the cloud; otherwise it is written to public/uploads.
+// Returns { ok: true, url } or { ok: false, error }.
+async function storePhoto(file) {
+  if (!file) return { ok: true, url: '' };
+  if (cloudinary.isConfigured()) {
+    return cloudinary.uploadBuffer(file.buffer, file.originalname);
+  }
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+  try {
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), file.buffer);
+    return { ok: true, url: `/uploads/${filename}` };
+  } catch (e) {
+    return { ok: false, error: `Could not save the photo: ${e.message}` };
+  }
+}
+// Best-effort removal of a product photo when it is replaced or its
+// product goes: a Cloudinary image is deleted from the cloud, a local
+// /uploads/ file is deleted from disk. External image URLs are untouched.
+function removePhoto(imageUrl) {
+  if (!imageUrl) return;
+  if (cloudinary.isCloudinaryUrl(imageUrl)) {
+    cloudinary.deleteByUrl(imageUrl).catch(() => {});
+    return;
+  }
+  if (!imageUrl.startsWith('/uploads/')) return;
   const file = path.join(UPLOAD_DIR, path.basename(imageUrl));
   fs.unlink(file, () => {});
 }
@@ -134,6 +155,7 @@ app.use(async (req, res, next) => {
     if (!res.locals.user) delete req.session.userId;
   }
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'CAD');
+  res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   next();
 });
 
@@ -523,7 +545,16 @@ app.get('/admin/inventory', requireAdmin, async (req, res) => {
 
 app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) => {
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
-  const finalImage = req.file ? `/uploads/${req.file.filename}` : (image_url || '');
+  let finalImage = image_url || '';
+  if (req.file) {
+    const stored = await storePhoto(req.file);
+    if (!stored.ok) {
+      return res.status(400).send(
+        `Photo upload failed: ${stored.error} <a href="/admin/inventory">Back to inventory</a>`
+      );
+    }
+    finalImage = stored.url;
+  }
   await pool.query(
     'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6)',
     [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage]
@@ -535,8 +566,17 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
   const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
   const oldImage = rows[0] ? rows[0].image_url : '';
-  const finalImage = req.file ? `/uploads/${req.file.filename}` : (image_url || '');
-  if (req.file && oldImage && oldImage !== finalImage) removeLocalPhoto(oldImage);
+  let finalImage = image_url || '';
+  if (req.file) {
+    const stored = await storePhoto(req.file);
+    if (!stored.ok) {
+      return res.status(400).send(
+        `Photo upload failed: ${stored.error} <a href="/admin/inventory">Back to inventory</a>`
+      );
+    }
+    finalImage = stored.url;
+  }
+  if (req.file && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6 WHERE id=$7',
     [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, req.params.id]
@@ -546,7 +586,7 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
 
 app.post('/admin/inventory/:id/delete', requireAdmin, async (req, res) => {
   const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
-  if (rows[0]) removeLocalPhoto(rows[0].image_url);
+  if (rows[0]) removePhoto(rows[0].image_url);
   await pool.query('DELETE FROM products WHERE id = $1', [req.params.id]);
   res.redirect('/admin/inventory');
 });
@@ -690,6 +730,7 @@ app.use((err, req, res, next) => {
 
 initDb()
   .then(() => {
+    console.log(`Photo storage: ${cloudinary.isConfigured() ? 'Cloudinary (durable)' : 'local disk (ephemeral on Render free tier — set CLOUDINARY_* for durable photos)'}`);
     app.listen(PORT, () => console.log(`Barre 74 E-Shop ERP listening on port ${PORT}`));
   })
   .catch((err) => {
