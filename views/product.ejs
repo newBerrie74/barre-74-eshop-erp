@@ -2,8 +2,30 @@
 <a class="back-link" href="/">&larr; Back to shop</a>
 <% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
 <section class="product-detail">
-  <div class="product-media">
-    <% if (product.image_url) { %><img src="<%= product.image_url %>" alt="<%= product.name %>"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+  <div>
+    <div class="product-media">
+      <% if (product.image_url) { %><img id="mainPhoto" src="<%= product.image_url %>" alt="<%= product.name %>"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+    </div>
+    <% var gallery = []; if (product.image_url) gallery.push(product.image_url); (images || []).forEach(function(im) { gallery.push(im.image_url); }); %>
+    <% if (gallery.length > 1) { %>
+      <div class="gallery-thumbs">
+        <% gallery.forEach(function(src, i) { %>
+          <button type="button" class="thumb<%= i === 0 ? ' active' : '' %>" data-full="<%= src %>" aria-label="View photo <%= i + 1 %>"><img src="<%= src %>" alt=""></button>
+        <% }) %>
+      </div>
+      <script>
+      (function () {
+        var main = document.getElementById('mainPhoto');
+        document.querySelectorAll('.gallery-thumbs .thumb').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            if (main) main.src = btn.getAttribute('data-full');
+            document.querySelectorAll('.gallery-thumbs .thumb').forEach(function (b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+          });
+        });
+      })();
+      </script>
+    <% } %>
   </div>
   <div class="product-info">
     <h1><%= product.name %></h1>
