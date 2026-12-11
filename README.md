@@ -132,11 +132,16 @@ Notes:
 2. Log in, go to **Inventory**, and add your real products (name, price,
    stock, low-stock level). For each product you can pick a photo straight
    from your phone or laptop ("Photo from your device") or paste an image
-   URL instead. Photos must be JPG, PNG, WebP or GIF and under 5MB. Note:
-   on Render's free tier, uploaded photos live on the server's disk and
-   are lost when the service redeploys or restarts; for photos that must
-   survive redeploys, move them to durable storage (for example
-   Cloudinary) later.
+   URL instead. Photos must be JPG, PNG, WebP or GIF and under 5MB.
+   **Durable photos:** by default uploads are stored on the server's disk,
+   and on Render's free tier they are lost when the service redeploys or
+   restarts. To make photos survive redeploys, create a free account at
+   [Cloudinary](https://cloudinary.com) (free tier: 25 GB storage), open
+   Dashboard → API Keys, and set three environment variables on the Render
+   service (Dashboard → Environment): `CLOUDINARY_CLOUD_NAME`,
+   `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`. Then redeploy — new
+   uploads go to Cloudinary automatically, and the Inventory page will
+   confirm "Photos are stored in the cloud". No code change is needed.
 3. In **Settings**, set the shop name, tagline, currency and accent colour.
 4. Share the shop URL with customers — they click **Create account**,
    then shop and place orders.
