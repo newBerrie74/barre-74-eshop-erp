@@ -2,27 +2,37 @@
 <h1>Your cart</h1>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
 <% if (!cart.lines.length) { %>
-  <p class="muted">Your cart is empty. <a href="/">Browse the shop</a>.</p>
+  <div class="empty-state">
+    <p>Your cart is empty.</p>
+    <a class="btn" href="/">Browse the shop</a>
+  </div>
 <% } else { %>
-  <table>
-    <thead><tr><th>Product</th><th>Price</th><th>Qty</th><th>Total</th><th></th></tr></thead>
-    <tbody>
+  <div class="cart-layout">
+    <div class="cart-items">
       <% cart.lines.forEach(function(l) { %>
-        <tr>
-          <td><%= l.name %></td>
-          <td><%= money(l.price_cents) %></td>
-          <td><%= l.qty %></td>
-          <td><%= money(l.lineTotal) %></td>
-          <td><form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><button class="linklike" type="submit">Remove</button></form></td>
-        </tr>
+        <div class="cart-item">
+          <% if (l.image_url) { %><a href="/products/<%= l.id %>"><img src="<%= l.image_url %>" alt="<%= l.name %>"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
+          <div class="cart-item-info">
+            <h3><a href="/products/<%= l.id %>"><%= l.name %></a></h3>
+            <p><%= money(l.price_cents) %> each &times; <%= l.qty %></p>
+            <form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><button class="linklike danger" type="submit">Remove</button></form>
+          </div>
+          <div class="cart-item-total"><%= money(l.lineTotal) %></div>
+        </div>
       <% }) %>
-    </tbody>
-  </table>
-  <p class="total">Total: <strong><%= money(cart.total) %></strong></p>
-  <% if (user) { %>
-    <form method="POST" action="/checkout"><button class="btn" type="submit">Place order</button></form>
-  <% } else { %>
-    <p><a class="btn" href="/login">Log in to place your order</a> or <a href="/register">create an account</a>.</p>
-  <% } %>
+    </div>
+    <aside class="summary">
+      <h2>Order summary</h2>
+      <div class="summary-row"><span>Items (<%= cart.lines.reduce((n, l) => n + l.qty, 0) %>)</span><span><%= money(cart.total) %></span></div>
+      <div class="summary-row grand"><span>Total</span><span><%= money(cart.total) %></span></div>
+      <% if (user) { %>
+        <form method="POST" action="/checkout"><button class="btn block" type="submit">Place order</button></form>
+      <% } else { %>
+        <a class="btn block" href="/login">Log in to place your order</a>
+        <p class="muted" style="text-align:center">New here? <a href="/register">Create an account</a>.</p>
+      <% } %>
+      <a class="btn outline block" href="/">Continue shopping</a>
+    </aside>
+  </div>
 <% } %>
 <%- include('partials/footer') %>
