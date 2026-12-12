@@ -487,3 +487,43 @@ details summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
 
 /* Support ticket attachments */
 .ticket-attachment-img { max-width: 320px; max-height: 320px; border-radius: 12px; display: block; }
+
+/* ---- Marketplace-style storefront (generic layout patterns, own branding) ---- */
+.market-top { display: grid; grid-template-columns: 220px 1fr 210px; gap: 1rem; margin: 0 0 1rem; align-items: stretch; }
+.category-rail { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.6rem; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: blur(14px) saturate(1.3); }
+.rail-item { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; border-radius: 10px; text-decoration: none; color: var(--text); font-weight: 550; font-size: 0.94rem; }
+.rail-item:hover, .rail-item.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.rail-icon { font-size: 1.05rem; width: 1.4rem; text-align: center; }
+.market-hero { margin: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.side-promos { display: grid; grid-template-rows: repeat(3, 1fr); gap: 1rem; }
+.side-promo { display: flex; flex-direction: column; justify-content: center; gap: 0.15rem; padding: 0.8rem 1rem; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: blur(14px) saturate(1.3); text-decoration: none; color: var(--text); }
+.side-promo strong { color: var(--accent); }
+.side-promo span { color: var(--muted); font-size: 0.88rem; }
+.side-promo:hover { transform: translateY(-2px); }
+.market-search { background: var(--glass); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0.35rem; box-shadow: var(--glass-shadow); }
+.market-search input { border: 0; background: transparent; box-shadow: none; }
+.category-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1rem; margin: 0 0 1.5rem; }
+.category-tile { display: flex; flex-direction: column; align-items: center; gap: 0.45rem; padding: 1rem 0.5rem; border-radius: var(--radius); background: var(--glass); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); backdrop-filter: blur(14px) saturate(1.3); text-decoration: none; color: var(--text); font-weight: 600; font-size: 0.9rem; text-align: center; }
+.category-tile:hover { transform: translateY(-3px); color: var(--accent); }
+.tile-icon { font-size: 1.7rem; line-height: 1; }
+.deal-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 65%, #000)); color: #fff; border-radius: 12px 12px 0 0; padding: 0.7rem 1.1rem; margin: 0 0 1rem; }
+.deal-bar h2 { margin: 0; font-size: 1.15rem; color: #fff; }
+.deal-bar-link { color: #fff; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.market-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+.market-card .card-media { aspect-ratio: 1 / 1; }
+.market-card .card-body h2 { font-size: 0.98rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-category { color: var(--muted); font-size: 0.82rem; margin: 0.15rem 0 0; }
+.market-card .price { color: var(--accent); font-size: 1.12rem; font-weight: 750; }
+.market-card .card-actions .btn { flex: 1; }
+@media (max-width: 980px) {
+  .market-top { grid-template-columns: 1fr; }
+  .category-rail { flex-direction: row; overflow-x: auto; padding: 0.45rem; }
+  .rail-item { white-space: nowrap; }
+  .side-promos { grid-template-rows: none; grid-template-columns: repeat(3, 1fr); }
+  .category-tiles { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 560px) {
+  .side-promos { grid-template-columns: 1fr; }
+  .category-tiles { grid-template-columns: repeat(2, 1fr); }
+  .market-grid { grid-template-columns: repeat(2, 1fr); gap: 0.7rem; }
+}
