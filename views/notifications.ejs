@@ -1,0 +1,19 @@
+<%- include('partials/header') %>
+<main class="container">
+  <h1>Notifications</h1>
+  <% if (!notifications.length) { %>
+    <div class="panel"><p>KOF CODES &lt;/&gt; is building....</p></div>
+  <% } else { %>
+    <div class="panel">
+      <% notifications.forEach(function(n) { %>
+        <p class="<%= n.is_read ? '' : 'notif-unread' %>">
+          <% if (n.link) { %><a href="<%= n.link %>"><strong><%= n.title %></strong></a><% } else { %><strong><%= n.title %></strong><% } %>
+          <% if (!n.is_read) { %> <span class="badge">new</span><% } %><br>
+          <span class="muted"><%= n.body %></span><br>
+          <small class="muted"><%= new Date(n.created_at).toLocaleString() %></small>
+        </p>
+      <% }) %>
+    </div>
+  <% } %>
+</main>
+<%- include('partials/footer') %>
