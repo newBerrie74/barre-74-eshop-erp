@@ -5,6 +5,20 @@
   <label>Tagline <input type="text" name="tagline" value="<%= settings.tagline %>"></label>
   <label>Currency (3-letter code, e.g. CAD, USD, GHS) <input type="text" name="currency" value="<%= settings.currency %>" maxlength="3" required></label>
   <label>Accent colour <input type="color" name="accent_color" value="<%= settings.accent_color %>"></label>
+  <label>Background theme
+    <select name="bg_theme">
+      <% [['aurora','Aurora (violet &amp; cyan)'],['sunset','Sunset (orange &amp; rose)'],['ocean','Ocean (cyan &amp; blue)'],['forest','Forest (green &amp; gold)'],['mono','Mono (grey)']].forEach(function(t) { %>
+        <option value="<%= t[0] %>" <%= (settings.bg_theme || 'aurora') === t[0] ? 'selected' : '' %>><%- t[1] %></option>
+      <% }) %>
+    </select>
+  </label>
+  <label>Default light / dark mode (visitors can switch with the header button)
+    <select name="default_mode">
+      <% [['auto','Auto (follow visitor device)'],['light','Light'],['dark','Dark']].forEach(function(m) { %>
+        <option value="<%= m[0] %>" <%= (settings.default_mode || 'auto') === m[0] ? 'selected' : '' %>><%= m[1] %></option>
+      <% }) %>
+    </select>
+  </label>
   <label>Announcement banner (shown at the top of every page; leave empty to hide)
     <input type="text" name="announcement" value="<%= settings.announcement %>">
   </label>
