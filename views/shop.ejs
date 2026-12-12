@@ -20,13 +20,24 @@
 </section>
 
 <div class="section-title" id="products">
-  <h2><%= (typeof q !== 'undefined' && q) ? 'Results for' : 'All products' %><% if (typeof q !== 'undefined' && q) { %> &ldquo;<%= q %>&rdquo;<% } %></h2>
-  <% if (typeof q !== 'undefined' && q) { %><a href="/">Clear search</a><% } %>
+  <details class="category-menu">
+    <summary><h2><%= category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'All products') %></h2><span class="category-caret" aria-hidden="true">&#9662;</span></summary>
+    <ul class="category-list">
+      <li><a href="/#products" class="<%= !category ? 'active' : '' %>">All products</a></li>
+      <% categories.forEach(function(c) { %>
+        <li><a href="/?category=<%= encodeURIComponent(c) %>#products" class="<%= category === c ? 'active' : '' %>"><%= c %></a></li>
+      <% }) %>
+    </ul>
+  </details>
+  <% if ((typeof q !== 'undefined' && q) || category) { %><a href="/">Clear filter</a><% } %>
 </div>
 
 <% if (!products.length) { %>
   <div class="empty-state">
-    <% if (typeof q !== 'undefined' && q) { %>
+    <% if (category) { %>
+      <p>No products in <%= category %> yet — check back soon.</p>
+      <a class="btn" href="/">Browse all products</a>
+    <% } else if (typeof q !== 'undefined' && q) { %>
       <p>No products match "<%= q %>". Try a different search.</p>
       <a class="btn" href="/">Browse all products</a>
     <% } else { %>
