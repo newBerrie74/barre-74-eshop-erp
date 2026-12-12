@@ -26,7 +26,7 @@
 
   <form method="POST" action="/account/profile" class="form account-form">
     <label>First name <input type="text" name="first_name" value="<%= account.first_name || '' %>" autocomplete="given-name" required></label>
-    <label>Middle name <span class="muted">(optional)</span> <input type="text" name="middle_name" value="<%= account.middle_name || '' %>" autocomplete="additional-name"></label>
+    <label>Middle name <input type="text" name="middle_name" value="<%= account.middle_name || '' %>" autocomplete="additional-name" required></label>
     <label>Last name <input type="text" name="last_name" value="<%= account.last_name || '' %>" autocomplete="family-name" required></label>
     <label>Date of birth
       <input type="date" name="date_of_birth" id="dateOfBirth"
