@@ -61,6 +61,26 @@ CREATE TABLE IF NOT EXISTS verification_codes (
 CREATE INDEX IF NOT EXISTS verification_codes_identifier
   ON verification_codes(identifier, purpose, created_at DESC);
 
+-- Profile columns: split names, date of birth (18+ enforced in the app),
+-- profile avatar, and account status (active/paused). Existing accounts
+-- get first/last name split out of their display name once.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS middle_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+UPDATE users SET
+  first_name = split_part(name, ' ', 1),
+  last_name = CASE WHEN position(' ' IN name) > 0
+    THEN NULLIF(trim(substring(name FROM position(' ' IN name) + 1)), '')
+    ELSE NULL END
+WHERE first_name IS NULL;
+-- Codes are also used to verify a changed email/phone ('change').
+ALTER TABLE verification_codes DROP CONSTRAINT IF EXISTS verification_codes_purpose_check;
+ALTER TABLE verification_codes ADD CONSTRAINT verification_codes_purpose_check
+  CHECK (purpose IN ('register', 'login', 'change'));
+
 CREATE TABLE IF NOT EXISTS products (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
