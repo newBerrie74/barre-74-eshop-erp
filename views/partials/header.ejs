@@ -1,9 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bg="<%= settings.bg_theme || 'aurora' %>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><%= settings.shop_name %></title>
+<script>
+// Set light/dark before first paint: visitor's saved choice wins, then the
+// shop's default mode from Settings, then the device preference.
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('shop-theme'); } catch (e) {}
+  var mode = saved || '<%= settings.default_mode || 'auto' %>';
+  var dark = mode === 'dark' ||
+    (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+})();
+</script>
 <link rel="stylesheet" href="/style.css">
 <style>:root { --accent: <%= settings.accent_color || '#6d28d9' %>; }</style>
 </head>
@@ -35,6 +47,7 @@
     <% } %>
   </nav>
   <div class="topbar-right">
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
     <% if (user) { %>
       <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out (<%= user.name %>)</button></form>
@@ -58,6 +71,22 @@
   menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') close(); });
   document.addEventListener('click', function (e) { if (!menu.contains(e.target)) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+})();
+// Light/dark toggle: flips the theme and remembers it on this device.
+(function () {
+  var btn = document.getElementById('themeBtn');
+  if (!btn) return;
+  function paint() {
+    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    btn.innerHTML = dark ? '&#9728;' : '&#9789;';
+  }
+  paint();
+  btn.addEventListener('click', function () {
+    var dark = document.documentElement.getAttribute('data-theme') !== 'dark';
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    try { localStorage.setItem('shop-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    paint();
+  });
 })();
 </script>
 <main class="container">
