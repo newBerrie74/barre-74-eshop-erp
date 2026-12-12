@@ -396,9 +396,11 @@ app.post('/register', async (req, res) => {
   const fail = (error) => res.render('register', { error, values });
 
   if (!firstName) return fail('Please enter your first name.');
+  if (!middleName) return fail('Please enter your middle name.');
   if (!lastName) return fail('Please enter your last name.');
   if (!dob) return fail('Please enter your date of birth. You must be 18 or older to create an account.');
-  if (!email && !phone) return fail('Enter an email address or a phone number (one is enough).');
+  if (!email) return fail('Please enter your email address.');
+  if (!phone) return fail('Please enter your phone number.');
   if (email && !looksLikeEmail(email)) return fail('That email address does not look right.');
   if (phone && !/^\+?\d{9,15}$/.test(phone)) return fail('That phone number does not look right.');
   if (password.length < 6) return fail('Password must be at least 6 characters.');
@@ -421,8 +423,8 @@ app.post('/register', async (req, res) => {
         dob,
         email,
         phone,
-        Boolean(email) && verifyChannel !== email,
-        Boolean(phone) && verifyChannel !== phone,
+        Boolean(email) && verifyChannel !== email && !notify.emailConfigured(),
+        Boolean(phone) && verifyChannel !== phone && !notify.smsConfigured(),
         hash,
         role,
       ]
@@ -585,6 +587,61 @@ app.post('/login/code', async (req, res) => {
   });
 });
 
+// Forgot password: a code goes to the account's email or phone; entering
+// it with a new password resets the password. The request step gives the
+// same answer whether or not an account exists.
+app.get('/forgot-password', (req, res) =>
+  res.render('forgot-password', { error: null, notice: null, pendingReset: req.session.pendingReset || null })
+);
+app.post('/forgot-password', async (req, res) => {
+  const raw = String(req.body.identifier || '').trim();
+  const identifier = looksLikeEmail(raw) ? normalizeEmail(raw) : normalizePhone(raw);
+  const render = (error, notice) => res.render('forgot-password', {
+    error, notice, pendingReset: req.session.pendingReset || null,
+  });
+  if (!identifier) return render('Enter your email or phone number.', null);
+  const providerReady = looksLikeEmail(identifier)
+    ? notify.emailConfigured()
+    : notify.smsConfigured();
+  if (!providerReady) {
+    return render(
+      looksLikeEmail(identifier)
+        ? 'Email codes are not set up on this shop yet. Contact the shop for help.'
+        : 'SMS codes are not set up on this shop yet. Use your email instead, or contact the shop.',
+      null
+    );
+  }
+  const user = await findUserByIdentifier(identifier);
+  if (user) {
+    const issued = await issueCode(identifier, 'reset', res.locals.settings.shop_name);
+    if (!issued.ok) return render(issued.error, null);
+    req.session.pendingReset = identifier;
+  }
+  render(null, `If an account exists for ${identifier}, a 6-digit code is on its way. Enter it below with your new password.`);
+});
+app.post('/reset-password', async (req, res) => {
+  const identifier = req.session.pendingReset;
+  const render = (error) => res.render('forgot-password', {
+    error, notice: null, pendingReset: identifier || null,
+  });
+  if (!identifier) return render('Request a code first, then enter it here.');
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password || '');
+  if (password.length < 6) return render('Password must be at least 6 characters.');
+  if (password !== confirm) return render('The two passwords do not match. Type them again.');
+  const result = await checkCode(identifier, 'reset', req.body.code);
+  if (!result.ok) return render(result.error);
+  const user = await findUserByIdentifier(identifier);
+  if (!user) return render('We could not find that account. Try registering instead.');
+  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+    await bcrypt.hash(password, 10), user.id,
+  ]);
+  delete req.session.pendingReset;
+  if (user.status === 'paused') return res.redirect('/login?paused=1');
+  loginUser(req, user);
+  res.redirect(user.role === 'customer' ? '/' : '/dashboard');
+});
+
 app.post('/logout', (req, res) => {
   req.session.destroy(() => res.redirect('/'));
 });
@@ -622,8 +679,8 @@ app.post('/account/profile', requireLogin, async (req, res) => {
   const middleName = String(req.body.middle_name || '').trim();
   const lastName = String(req.body.last_name || '').trim();
   const dob = validDob(req.body.date_of_birth);
-  if (!firstName || !lastName) {
-    return renderAccount(req, res, { error: 'First name and last name are required.' });
+  if (!firstName || !middleName || !lastName) {
+    return renderAccount(req, res, { error: 'First, middle and last name are all required.' });
   }
   if (!dob) {
     return renderAccount(req, res, { error: 'Please enter a valid date of birth. You must be 18 or older.' });
