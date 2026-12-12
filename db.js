@@ -153,6 +153,8 @@ const DEFAULT_SETTINGS = {
   currency: 'CAD',
   accent_color: '#6d28d9',
   announcement: '',
+  bg_theme: 'aurora',
+  default_mode: 'auto',
 };
 
 async function initDb() {
