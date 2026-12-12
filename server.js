@@ -158,6 +158,72 @@ async function storePhotoFiles(files) {
   }
   return { ok: true, urls };
 }
+// Support-ticket attachments: images, PDFs and common documents, up to
+// 5 files of 10MB each per message. Customers, agents and admins all use
+// the same upload; files go to Cloudinary (durable) with local fallback.
+const ATTACHMENT_TYPES = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.txt': 'text/plain', '.zip': 'application/zip',
+};
+const attachmentUpload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      cb(null, `tmp-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    },
+  }),
+  fileFilter: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (ATTACHMENT_TYPES[ext]) return cb(null, true);
+    cb(new Error('Attachments must be JPG, PNG, WebP, GIF, PDF, Word, Excel, TXT or ZIP files.'));
+  },
+  limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+});
+function handleAttachmentUpload(req, res, next) {
+  attachmentUpload.array('attachments', 5)(req, res, (err) => {
+    if (err) {
+      for (const f of req.files || []) fs.unlink(f.path, () => {});
+      return res.status(400).send(
+        `Attachment upload failed: ${err.message} <a href="/support">Back to support</a>`
+      );
+    }
+    next();
+  });
+}
+async function storeAttachments(messageId, files) {
+  for (const file of files || []) {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const isImage = (ATTACHMENT_TYPES[ext] || '').startsWith('image/');
+    let url = '';
+    if (cloudinary.isConfigured()) {
+      const uploaded = await cloudinary.uploadAttachment(file.path, isImage);
+      fs.unlink(file.path, () => {});
+      if (!uploaded.ok) return uploaded;
+      url = uploaded.url;
+    } else {
+      const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      try {
+        await fs.promises.rename(file.path, path.join(UPLOAD_DIR, filename));
+        url = `/uploads/${filename}`;
+      } catch (e) {
+        fs.unlink(file.path, () => {});
+        return { ok: false, error: `Could not save the attachment: ${e.message}` };
+      }
+    }
+    await pool.query(
+      'INSERT INTO ticket_attachments (message_id, url, file_name, mime_type) VALUES ($1, $2, $3, $4)',
+      [messageId, url, file.originalname || 'attachment', ATTACHMENT_TYPES[ext] || file.mimetype || '']
+    );
+  }
+  return { ok: true };
+}
+
 // Extra gallery photos for a product, in display order.
 async function productImages(productId) {
   const { rows } = await pool.query(
@@ -1476,17 +1542,19 @@ app.get('/support', requireLogin, async (req, res) => {
   res.render('tickets', { tickets, isStaff });
 });
 
-app.post('/support/new', requireLogin, async (req, res) => {
+app.post('/support/new', requireLogin, handleAttachmentUpload, async (req, res) => {
   const { subject, message } = req.body;
   if (!subject || !message) return res.redirect('/support');
   const { rows } = await pool.query(
     'INSERT INTO tickets (user_id, subject, status) VALUES ($1, $2, $3) RETURNING id',
     [res.locals.user.id, subject.trim(), 'open']
   );
-  await pool.query(
-    'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3)',
+  const { rows: msgRows } = await pool.query(
+    'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3) RETURNING id',
     [rows[0].id, res.locals.user.id, message.trim()]
   );
+  const storedNew = await storeAttachments(msgRows[0].id, req.files);
+  if (!storedNew.ok) return res.status(400).send(`${storedNew.error} <a href="/support/${rows[0].id}">Open the ticket</a>`);
   notifyUsers(
     req,
     await staffIds(res.locals.user.id),
@@ -1514,20 +1582,29 @@ app.get('/support/:id', requireLogin, async (req, res) => {
   const { rows: staff } = await pool.query(
     "SELECT id, name, role FROM users WHERE role IN ('admin','agent') ORDER BY name"
   );
+  const { rows: attachments } = await pool.query(
+    `SELECT a.* FROM ticket_attachments a
+     JOIN ticket_messages m ON m.id = a.message_id
+     WHERE m.ticket_id = $1 ORDER BY a.id`, [ticket.id]
+  );
+  for (const m of messages) m.attachments = attachments.filter((a) => a.message_id === m.id);
   res.render('ticket-detail', { ticket, messages, staff, isStaff, draft: null });
 });
 
-app.post('/support/:id/reply', requireLogin, async (req, res) => {
+app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
   const ticket = rows[0];
   if (!ticket) return res.status(404).send('Ticket not found.');
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
   if (ticket.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your ticket.');
-  if (req.body.body && req.body.body.trim()) {
-    await pool.query(
-      'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3)',
-      [ticket.id, res.locals.user.id, req.body.body.trim()]
+  const hasFiles = (req.files || []).length > 0;
+  if ((req.body.body && req.body.body.trim()) || hasFiles) {
+    const { rows: msgRows } = await pool.query(
+      'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3) RETURNING id',
+      [ticket.id, res.locals.user.id, (req.body.body || '').trim()]
     );
+    const storedReply = await storeAttachments(msgRows[0].id, req.files);
+    if (!storedReply.ok) return res.status(400).send(`${storedReply.error} <a href="/support/${ticket.id}">Back to the ticket</a>`);
     if (isStaff && ticket.status === 'open') {
       await pool.query("UPDATE tickets SET status = 'in_progress' WHERE id = $1", [ticket.id]);
     }
