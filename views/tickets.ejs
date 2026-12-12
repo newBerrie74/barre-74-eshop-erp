@@ -12,9 +12,12 @@
 </div>
 
 <h2><%= isStaff ? 'All tickets' : 'My tickets' %></h2>
-<form method="POST" action="/support/new" class="form">
+<form method="POST" action="/support/new" class="form" enctype="multipart/form-data">
   <label>Subject <input type="text" name="subject" required></label>
   <label>Message <textarea name="message" rows="3" required></textarea></label>
+  <label>Attachments (optional, up to 5 files, 10MB each — images, PDF, Word, Excel, TXT, ZIP)
+    <input type="file" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
+  </label>
   <button class="btn" type="submit">Open a ticket</button>
 </form>
 <table>
