@@ -480,3 +480,7 @@ details summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
   color: var(--text); text-decoration: none; font-weight: 600;
 }
 .category-list a:hover, .category-list a.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+
+/* Notifications bell + list */
+.bell-link { position: relative; text-decoration: none; font-size: 1.05rem; }
+.notif-unread { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
