@@ -1,6 +1,7 @@
 <%- include('partials/header') %>
 <script src="/password-toggle.js" defer></script>
 <h1>Log in</h1>
+<% if (notice) { %><p class="alert ok"><%= notice %></p><% } %>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
 <form method="POST" action="/login" class="form">
   <label>Email or phone number <input type="text" name="identifier" placeholder="you@example.com or 024 123 4567" required></label>
