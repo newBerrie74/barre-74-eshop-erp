@@ -1482,6 +1482,16 @@ initDb()
   .then(() => {
     console.log(`Photo storage: ${cloudinary.isConfigured() ? 'Cloudinary (durable)' : 'local disk (ephemeral on Render free tier — set CLOUDINARY_* for durable photos)'}`);
     app.listen(PORT, () => console.log(`Barre 74 E-Shop ERP listening on port ${PORT}`));
+    // Keep-alive: Render's free plan sleeps after ~15 minutes without
+    // visitors, and the wake-up wait can fail on phones. Pinging our own
+    // public URL every 10 minutes keeps the shop awake. Kyle approved
+    // this on 2026-12-12; remove this block to let it sleep again.
+    const publicUrl = process.env.RENDER_EXTERNAL_URL;
+    if (publicUrl && typeof fetch === 'function') {
+      setInterval(() => {
+        fetch(publicUrl).catch(() => {});
+      }, 10 * 60 * 1000).unref();
+    }
   })
   .catch((err) => {
     console.error('Failed to start:', err);
