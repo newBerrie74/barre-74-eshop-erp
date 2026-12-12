@@ -13,7 +13,7 @@
 </div>
 
 <h2>Low stock</h2>
-<% if (!lowStock.length) { %><p class="muted">Nothing is low on stock.</p><% } %>
+<% if (!lowStock.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
 <ul>
   <% lowStock.forEach(function(p) { %>
     <li><strong><%= p.name %></strong> — <%= p.stock %> left (warn at <%= p.low_stock_threshold %>) — <a href="/admin/inventory">restock</a></li>
@@ -21,7 +21,7 @@
 </ul>
 
 <h2>Recent orders</h2>
-<% if (!recent.length) { %><p class="muted">No orders yet.</p><% } %>
+<% if (!recent.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
 <table>
   <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Payment</th><th></th></tr></thead>
   <tbody>
