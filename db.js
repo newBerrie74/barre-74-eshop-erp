@@ -79,7 +79,7 @@ WHERE first_name IS NULL;
 -- Codes are also used to verify a changed email/phone ('change').
 ALTER TABLE verification_codes DROP CONSTRAINT IF EXISTS verification_codes_purpose_check;
 ALTER TABLE verification_codes ADD CONSTRAINT verification_codes_purpose_check
-  CHECK (purpose IN ('register', 'login', 'change'));
+  CHECK (purpose IN ('register', 'login', 'change', 'reset'));
 
 CREATE TABLE IF NOT EXISTS products (
   id SERIAL PRIMARY KEY,
