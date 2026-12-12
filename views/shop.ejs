@@ -35,13 +35,13 @@
 <% if (!products.length) { %>
   <div class="empty-state">
     <% if (category) { %>
-      <p>No products in <%= category %> yet — check back soon.</p>
+      <p>KOF CODES &lt;/&gt; is building....</p>
       <a class="btn" href="/">Browse all products</a>
     <% } else if (typeof q !== 'undefined' && q) { %>
       <p>No products match "<%= q %>". Try a different search.</p>
       <a class="btn" href="/">Browse all products</a>
     <% } else { %>
-      <p>No products listed yet — check back soon.</p>
+      <p>KOF CODES &lt;/&gt; is building....</p>
     <% } %>
   </div>
 <% } %>
@@ -50,7 +50,7 @@
   <% products.forEach(function(p) { %>
     <article class="card">
       <a class="card-media" href="/products/<%= p.id %>">
-        <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">No photo yet</span><% } %>
+        <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
         <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } else if (p.stock <= p.low_stock_threshold) { %><span class="ribbon low">Only <%= p.stock %> left</span><% } else if (new Date() - new Date(p.created_at) < 14 * 24 * 3600 * 1000) { %><span class="ribbon">New</span><% } %>
       </a>
       <div class="card-body">
