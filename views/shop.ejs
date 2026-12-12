@@ -1,17 +1,53 @@
 <%- include('partials/header') %>
+<%
+  var categoryIcons = {
+    'Electronics': '&#128241;',
+    'Kitchen & Cookware': '&#127859;',
+    'Home Appliances': '&#127968;',
+    'Furniture': '&#128715;',
+    'Jewelries': '&#128142;',
+    'Fashion': '&#128087;'
+  };
+%>
 
-<section class="hero">
-  <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
-  <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, or on delivery.</p>
-  <a class="btn" href="#products">Shop now</a>
-</section>
+<!-- Marketplace-style top area: category rail + promo banner + side promos -->
+<div class="market-top">
+  <aside class="category-rail" aria-label="Categories">
+    <a href="/#products" class="rail-item <%= !category ? 'active' : '' %>"><span class="rail-icon">&#128722;</span> All products</a>
+    <% categories.forEach(function(c) { %>
+      <a href="/?category=<%= encodeURIComponent(c) %>#products" class="rail-item <%= category === c ? 'active' : '' %>"><span class="rail-icon"><%- categoryIcons[c] || '&#128722;' %></span> <%= c %></a>
+    <% }) %>
+  </aside>
 
-<form class="searchbar" method="GET" action="/">
-  <input type="search" name="q" placeholder="Search products…" value="<%= typeof q !== 'undefined' ? q : '' %>">
+  <section class="hero market-hero">
+    <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
+    <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, or on delivery.</p>
+    <a class="btn" href="#products">Shop now</a>
+  </section>
+
+  <div class="side-promos">
+    <a class="side-promo" href="#products"><strong>Pay with MoMo</strong><span>MTN, Vodafone &amp; AirtelTigo</span></a>
+    <a class="side-promo" href="#products"><strong>Pay on delivery</strong><span>Order now, pay on arrival</span></a>
+    <a class="side-promo" href="/support"><strong>Need help?</strong><span>Open a support ticket</span></a>
+  </div>
+</div>
+
+<form class="searchbar market-search" method="GET" action="/">
+  <input type="search" name="q" placeholder="Search products, brands and categories…" value="<%= typeof q !== 'undefined' ? q : '' %>">
   <button class="btn" type="submit">Search</button>
 </form>
 
 <% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
+
+<!-- Quick category tiles -->
+<nav class="category-tiles" aria-label="Shop by category">
+  <% categories.forEach(function(c) { %>
+    <a class="category-tile" href="/?category=<%= encodeURIComponent(c) %>#products">
+      <span class="tile-icon"><%- categoryIcons[c] || '&#128722;' %></span>
+      <span><%= c %></span>
+    </a>
+  <% }) %>
+</nav>
 
 <section class="trust">
   <div class="trust-item"><strong>Secure payments</strong><span>Pay with MTN MoMo, Vodafone Cash, AirtelTigo or a bank card.</span></div>
@@ -19,17 +55,9 @@
   <div class="trust-item"><strong>Here to help</strong><span>Questions about an order? Open a support ticket any time.</span></div>
 </section>
 
-<div class="section-title" id="products">
-  <details class="category-menu">
-    <summary><h2><%= category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'All products') %></h2><span class="category-caret" aria-hidden="true">&#9662;</span></summary>
-    <ul class="category-list">
-      <li><a href="/#products" class="<%= !category ? 'active' : '' %>">All products</a></li>
-      <% categories.forEach(function(c) { %>
-        <li><a href="/?category=<%= encodeURIComponent(c) %>#products" class="<%= category === c ? 'active' : '' %>"><%= c %></a></li>
-      <% }) %>
-    </ul>
-  </details>
-  <% if ((typeof q !== 'undefined' && q) || category) { %><a href="/">Clear filter</a><% } %>
+<div class="deal-bar" id="products">
+  <h2><%= category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'Top deals for you') %></h2>
+  <% if ((typeof q !== 'undefined' && q) || category) { %><a class="deal-bar-link" href="/">See all &#8250;</a><% } %>
 </div>
 
 <% if (!products.length) { %>
@@ -46,16 +74,16 @@
   </div>
 <% } %>
 
-<div class="grid">
+<div class="grid market-grid">
   <% products.forEach(function(p) { %>
-    <article class="card">
+    <article class="card market-card">
       <a class="card-media" href="/products/<%= p.id %>">
         <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
         <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } else if (p.stock <= p.low_stock_threshold) { %><span class="ribbon low">Only <%= p.stock %> left</span><% } else if (new Date() - new Date(p.created_at) < 14 * 24 * 3600 * 1000) { %><span class="ribbon">New</span><% } %>
       </a>
       <div class="card-body">
         <h2><a href="/products/<%= p.id %>"><%= p.name %></a></h2>
-        <% if (p.description) { %><p class="card-desc"><%= p.description %></p><% } %>
+        <% if (p.category) { %><p class="card-category"><%= p.category %></p><% } %>
         <p class="price"><%= money(p.price_cents) %></p>
         <% if (p.stock > 0) { %>
           <p class="stock <%= p.stock <= p.low_stock_threshold ? 'low' : 'ok' %>"><%= p.stock %> in stock</p>
