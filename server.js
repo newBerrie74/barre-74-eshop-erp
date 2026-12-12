@@ -17,6 +17,19 @@ const cloudinary = require('./lib/cloudinary');
 const notify = require('./lib/notify');
 
 const app = express();
+
+// Product categories shown when "All products" is tapped on the shop.
+const CATEGORIES = [
+  'Electronics',
+  'Kitchen & Cookware',
+  'Home Appliances',
+  'Furniture',
+  'Jewelries',
+  'Fashion',
+];
+function validCategory(value) {
+  return CATEGORIES.includes(value) ? value : '';
+}
 const PORT = process.env.PORT || 3000;
 
 app.set('view engine', 'ejs');
@@ -188,6 +201,7 @@ app.use(async (req, res, next) => {
     shop_name: 'Barre 74 E-Shop', tagline: '', currency: 'CAD',
     accent_color: '#6d28d9', announcement: '', default_mode: 'auto',
   }));
+  res.locals.categories = CATEGORIES;
   res.locals.user = null;
   if (req.session.userId) {
     const { rows } = await pool.query(
@@ -849,14 +863,23 @@ app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, re
 // ---- shop ----------------------------------------------------------------
 app.get('/', async (req, res) => {
   const q = (req.query.q || '').trim();
-  const { rows: products } = q
-    ? await pool.query(
-        'SELECT * FROM products WHERE name ILIKE $1 OR description ILIKE $1 ORDER BY created_at DESC',
-        [`%${q}%`]
-      )
-    : await pool.query('SELECT * FROM products ORDER BY created_at DESC');
+  const category = validCategory(req.query.category || '');
+  const conditions = [];
+  const params = [];
+  if (q) {
+    params.push(`%${q}%`);
+    conditions.push(`(name ILIKE $${params.length} OR description ILIKE $${params.length})`);
+  }
+  if (category) {
+    params.push(category);
+    conditions.push(`category = $${params.length}`);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const { rows: products } = await pool.query(
+    `SELECT * FROM products ${where} ORDER BY created_at DESC`, params
+  );
   const cart = await cartDetail(req);
-  res.render('shop', { products, cart, error: req.query.error || null, q });
+  res.render('shop', { products, cart, error: req.query.error || null, q, category });
 });
 
 // Product detail page: big photo, description, stock and quantity picker.
@@ -1227,8 +1250,8 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
     );
   }
   const { rows } = await pool.query(
-    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage]
+    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category)]
   );
   const productId = rows[0].id;
   for (let i = 0; i < extras.urls.length; i++) {
@@ -1265,8 +1288,8 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   }
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
-    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6 WHERE id=$7',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, req.params.id]
+    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7 WHERE id=$8',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
