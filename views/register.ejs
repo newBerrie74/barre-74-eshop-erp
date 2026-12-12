@@ -1,11 +1,11 @@
 <%- include('partials/header') %>
 <script src="/password-toggle.js" defer></script>
 <h1>Create an account</h1>
-<p class="muted">Create an account to shop at <%= settings.shop_name %>. All fields are required. You must be 18 or older. The very first account created on a fresh shop becomes the admin.</p>
+<p class="muted">Create an account to shop at <%= settings.shop_name %>. Middle name is optional; everything else is required. You must be 18 or older. The very first account created on a fresh shop becomes the admin.</p>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
 <form method="POST" action="/register" class="form" id="registerForm">
   <label>First name <input type="text" name="first_name" value="<%= values.first_name || '' %>" autocomplete="given-name" required></label>
-  <label>Middle name <input type="text" name="middle_name" value="<%= values.middle_name || '' %>" autocomplete="additional-name" required></label>
+  <label>Middle name <span class="muted">(optional)</span> <input type="text" name="middle_name" value="<%= values.middle_name || '' %>" autocomplete="additional-name"></label>
   <label>Last name <input type="text" name="last_name" value="<%= values.last_name || '' %>" autocomplete="family-name" required></label>
   <label>Date of birth <input type="date" name="date_of_birth" id="dateOfBirth" value="<%= values.date_of_birth || '' %>" autocomplete="bday" required></label>
   <label>Email <input type="email" name="email" value="<%= values.email || '' %>" placeholder="you@example.com" autocomplete="email" required></label>
