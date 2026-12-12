@@ -32,6 +32,7 @@
       <a href="/account">My account</a>
       <a href="/orders">My Orders</a>
       <a href="/support">Support</a>
+      <a href="/notifications">Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
         <a href="/dashboard">Dashboard</a>
         <a href="/admin/orders">Orders</a>
@@ -48,6 +49,7 @@
   </nav>
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
+    <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
     <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
     <% if (user) { %>
       <a class="account-link" href="/account" title="My account">
