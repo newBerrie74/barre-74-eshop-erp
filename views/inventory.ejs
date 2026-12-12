@@ -11,6 +11,12 @@
 <form method="POST" action="/admin/inventory/add" class="form" enctype="multipart/form-data">
   <label>Name <input type="text" name="name" required></label>
   <label>Description <input type="text" name="description"></label>
+  <label>Category
+    <select name="category">
+      <option value="">No category</option>
+      <% categories.forEach(function(c) { %><option value="<%= c %>"><%= c %></option><% }) %>
+    </select>
+  </label>
   <label>Price (<%= settings.currency %>) <input type="number" name="price" step="0.01" min="0" required></label>
   <label>Stock <input type="number" name="stock" min="0" value="0"></label>
   <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="5"></label>
@@ -26,7 +32,7 @@
   <tbody>
     <% products.forEach(function(p) { %>
       <tr>
-        <td><strong><%= p.name %></strong><br><span class="muted"><%= p.description %></span>
+        <td><strong><%= p.name %></strong><% if (p.category) { %> <span class="badge"><%= p.category %></span><% } %><br><span class="muted"><%= p.description %></span>
           <% if (p.stock <= p.low_stock_threshold) { %><br><span class="badge low">Low stock</span><% } %>
         </td>
         <td><%= money(p.price_cents) %></td>
@@ -38,6 +44,12 @@
             <form method="POST" action="/admin/inventory/<%= p.id %>/edit" class="form" enctype="multipart/form-data">
               <label>Name <input type="text" name="name" value="<%= p.name %>" required></label>
               <label>Description <input type="text" name="description" value="<%= p.description %>"></label>
+              <label>Category
+                <select name="category">
+                  <option value="">No category</option>
+                  <% categories.forEach(function(c) { %><option value="<%= c %>" <%= p.category === c ? 'selected' : '' %>><%= c %></option><% }) %>
+                </select>
+              </label>
               <label>Price (<%= settings.currency %>) <input type="number" name="price" step="0.01" min="0" value="<%= (p.price_cents / 100).toFixed(2) %>"></label>
               <label>Stock <input type="number" name="stock" min="0" value="<%= p.stock %>"></label>
               <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="<%= p.low_stock_threshold %>"></label>
