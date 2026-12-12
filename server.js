@@ -993,8 +993,27 @@ app.post('/admin/inventory/:id/restock', requireAdmin, async (req, res) => {
 
 // ---- users & roles (admin) -------------------------------------------------
 app.get('/admin/users', requireAdmin, async (req, res) => {
-  const { rows: users } = await pool.query('SELECT id, name, email, role, created_at FROM users ORDER BY created_at');
+  const { rows: users } = await pool.query('SELECT id, name, email, phone, role, created_at FROM users ORDER BY created_at');
   res.render('users', { users });
+});
+
+// Delete a user account (admin only). Orders and tickets are kept; their
+// user link is set to NULL by the foreign keys. An admin can never delete
+// their own account.
+app.post('/admin/users/:id/delete', requireAdmin, async (req, res) => {
+  const targetId = parseInt(req.params.id, 10);
+  if (!targetId || targetId === res.locals.user.id) {
+    return res.redirect('/admin/users?error=self');
+  }
+  const { rows } = await pool.query('SELECT email, phone FROM users WHERE id = $1', [targetId]);
+  if (rows.length) {
+    const identifiers = [rows[0].email, rows[0].phone].filter(Boolean);
+    if (identifiers.length) {
+      await pool.query('DELETE FROM verification_codes WHERE identifier = ANY($1)', [identifiers]);
+    }
+    await pool.query('DELETE FROM users WHERE id = $1', [targetId]);
+  }
+  res.redirect('/admin/users');
 });
 
 app.post('/admin/users/:id/role', requireAdmin, async (req, res) => {
