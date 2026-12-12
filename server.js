@@ -224,6 +224,14 @@ app.use(async (req, res, next) => {
   // Cart item count for the header badge (no database hit: the cart lives
   // in the session).
   res.locals.cartCount = (req.session.cart || []).reduce((n, i) => n + (i.qty || 0), 0);
+  res.locals.unreadNotifications = 0;
+  if (res.locals.user) {
+    const { rows } = await pool.query(
+      'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND is_read = FALSE',
+      [res.locals.user.id]
+    ).catch(() => ({ rows: [{ n: 0 }] }));
+    res.locals.unreadNotifications = rows[0] ? rows[0].n : 0;
+  }
   next();
 });
 
@@ -1400,6 +1408,63 @@ app.post('/admin/settings', requireAdmin, async (req, res) => {
   res.redirect('/admin/settings?saved=1');
 });
 
+
+// ---- notifications -----------------------------------------------------------
+// In-app notification (bell in the header) plus an email, sent in the
+// background so a slow mail provider never blocks the page. Used for
+// support-ticket activity both ways: staff replies notify the customer,
+// customer tickets/replies notify the admin and agents.
+function notifyUsers(req, userIds, title, body, link) {
+  const ids = [...new Set((userIds || []).filter(Boolean))];
+  if (!ids.length) return;
+  const shopName = (resShopName(req));
+  const base = process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`;
+  (async () => {
+    const { rows } = await pool.query(
+      'SELECT id, email FROM users WHERE id = ANY($1::int[])', [ids]
+    );
+    for (const u of rows) {
+      await pool.query(
+        'INSERT INTO notifications (user_id, title, body, link) VALUES ($1, $2, $3, $4)',
+        [u.id, title, body || '', link || '']
+      );
+      if (u.email) {
+        const result = await notify.sendEmail(
+          u.email,
+          `${title} — ${shopName}`,
+          `${body || title}\n\nOpen it here: ${base}${link || ''}\n\n— ${shopName}`,
+          shopName
+        );
+        if (!result.ok) console.error('Notification email failed:', result.error);
+      }
+    }
+  })().catch((e) => console.error('notifyUsers failed:', e.message));
+}
+
+function resShopName(req) {
+  return (req.res && req.res.locals.settings && req.res.locals.settings.shop_name) || 'the shop';
+}
+
+async function staffIds(exceptId) {
+  const { rows } = await pool.query(
+    "SELECT id FROM users WHERE role IN ('admin','agent') AND status = 'active'"
+  );
+  return rows.map((r) => r.id).filter((id) => id !== exceptId);
+}
+
+app.get('/notifications', requireLogin, async (req, res) => {
+  const { rows: notifications } = await pool.query(
+    'SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
+    [res.locals.user.id]
+  );
+  await pool.query(
+    'UPDATE notifications SET is_read = TRUE WHERE user_id = $1 AND is_read = FALSE',
+    [res.locals.user.id]
+  );
+  res.locals.unreadNotifications = 0;
+  res.render('notifications', { notifications });
+});
+
 // ---- support tickets ---------------------------------------------------------
 app.get('/support', requireLogin, async (req, res) => {
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
@@ -1421,6 +1486,13 @@ app.post('/support/new', requireLogin, async (req, res) => {
   await pool.query(
     'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3)',
     [rows[0].id, res.locals.user.id, message.trim()]
+  );
+  notifyUsers(
+    req,
+    await staffIds(res.locals.user.id),
+    `New support ticket: ${subject.trim()}`,
+    `${res.locals.user.name} opened a support ticket: "${subject.trim()}".`,
+    `/support/${rows[0].id}`
   );
   res.redirect(`/support/${rows[0].id}`);
 });
@@ -1459,6 +1531,30 @@ app.post('/support/:id/reply', requireLogin, async (req, res) => {
     if (isStaff && ticket.status === 'open') {
       await pool.query("UPDATE tickets SET status = 'in_progress' WHERE id = $1", [ticket.id]);
     }
+    if (isStaff) {
+      // Agent/admin replied -> notify the customer.
+      if (ticket.user_id && ticket.user_id !== res.locals.user.id) {
+        notifyUsers(
+          req,
+          [ticket.user_id],
+          `Support replied: ${ticket.subject}`,
+          `${res.locals.user.name} replied to your support ticket "${ticket.subject}".`,
+          `/support/${ticket.id}`
+        );
+      }
+    } else {
+      // Customer replied -> notify the assignee, or all staff if unassigned.
+      const targets = ticket.assignee_id
+        ? [ticket.assignee_id]
+        : await staffIds(res.locals.user.id);
+      notifyUsers(
+        req,
+        targets.filter((id) => id !== res.locals.user.id),
+        `Customer replied: ${ticket.subject}`,
+        `${res.locals.user.name} replied on support ticket "${ticket.subject}".`,
+        `/support/${ticket.id}`
+      );
+    }
   }
   res.redirect(`/support/${ticket.id}`);
 });
@@ -1466,6 +1562,16 @@ app.post('/support/:id/reply', requireLogin, async (req, res) => {
 app.post('/support/:id/assign', requireStaff, async (req, res) => {
   const assigneeId = parseInt(req.body.assignee_id, 10) || null;
   await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [assigneeId, req.params.id]);
+  if (assigneeId && assigneeId !== res.locals.user.id) {
+    const { rows } = await pool.query('SELECT subject FROM tickets WHERE id = $1', [req.params.id]);
+    notifyUsers(
+      req,
+      [assigneeId],
+      `Ticket assigned to you: ${rows[0] ? rows[0].subject : ''}`,
+      `${res.locals.user.name} assigned you a support ticket.`,
+      `/support/${req.params.id}`
+    );
+  }
   res.redirect(`/support/${req.params.id}`);
 });
 
@@ -1473,6 +1579,18 @@ app.post('/support/:id/status', requireStaff, async (req, res) => {
   const { status } = req.body;
   if (['open', 'in_progress', 'closed'].includes(status)) {
     await pool.query('UPDATE tickets SET status = $1 WHERE id = $2', [status, req.params.id]);
+    const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
+    const ticket = rows[0];
+    if (ticket && ticket.user_id && ticket.user_id !== res.locals.user.id) {
+      const label = { open: 'reopened', in_progress: 'in progress', closed: 'closed' }[status];
+      notifyUsers(
+        req,
+        [ticket.user_id],
+        `Ticket ${label}: ${ticket.subject}`,
+        `Your support ticket "${ticket.subject}" is now ${label}.`,
+        `/support/${ticket.id}`
+      );
+    }
   }
   res.redirect(`/support/${req.params.id}`);
 });
