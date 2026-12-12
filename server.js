@@ -186,7 +186,7 @@ app.use(session({
 app.use(async (req, res, next) => {
   res.locals.settings = await getSettings().catch(() => ({
     shop_name: 'Barre 74 E-Shop', tagline: '', currency: 'CAD',
-    accent_color: '#6d28d9', announcement: '', bg_theme: 'aurora', default_mode: 'auto',
+    accent_color: '#6d28d9', announcement: '', default_mode: 'auto',
   }));
   res.locals.user = null;
   if (req.session.userId) {
@@ -1035,8 +1035,6 @@ app.post('/admin/settings', requireAdmin, async (req, res) => {
     currency: (req.body.currency || 'CAD').toUpperCase().slice(0, 3),
     accent_color: req.body.accent_color || '#6d28d9',
     announcement: req.body.announcement || '',
-    bg_theme: ['aurora', 'sunset', 'ocean', 'forest', 'mono'].includes(req.body.bg_theme)
-      ? req.body.bg_theme : 'aurora',
     default_mode: ['auto', 'light', 'dark'].includes(req.body.default_mode)
       ? req.body.default_mode : 'auto',
   });
