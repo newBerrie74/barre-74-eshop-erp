@@ -263,6 +263,15 @@ function normalizePhone(value) {
   return phone;
 }
 
+// Phone fields submit a country dial code plus a numbers-only national
+// number; combine them into one international number (+233241234567).
+function combinePhone(countryCode, national) {
+  const code = String(countryCode || '').trim();
+  const digits = String(national || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (!/^\+\d{1,4}$/.test(code) || !digits) return normalizePhone(national);
+  return code + digits;
+}
+
 function looksLikeEmail(value) {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value || '');
 }
@@ -391,7 +400,7 @@ app.post('/register', async (req, res) => {
   const lastName = String(req.body.last_name || '').trim();
   const dob = validDob(req.body.date_of_birth);
   const email = normalizeEmail(req.body.email);
-  const phone = normalizePhone(req.body.phone);
+  const phone = combinePhone(req.body.phone_country, req.body.phone);
   const password = String(req.body.password || '');
   const confirm = String(req.body.confirm_password || '');
   const values = {
@@ -729,7 +738,7 @@ app.post('/account/avatar/remove', requireLogin, async (req, res) => {
 // only applies once that code is entered.
 app.post('/account/contact', requireLogin, async (req, res) => {
   const field = req.body.field === 'phone' ? 'phone' : 'email';
-  const value = field === 'email' ? normalizeEmail(req.body.value) : normalizePhone(req.body.value);
+  const value = field === 'email' ? normalizeEmail(req.body.value) : combinePhone(req.body.phone_country, req.body.value);
   const account = await fullUser(res.locals.user.id);
   if (!value) return renderAccount(req, res, { error: `Enter your new ${field}.` });
   if (field === 'email' && !looksLikeEmail(value)) {
