@@ -1,13 +1,14 @@
 <%- include('partials/header') %>
 <h1>Users &amp; roles</h1>
-<p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control). You can't change your own role.</p>
+<p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control), and can delete a user account. Deleting keeps their orders and tickets but removes the account. You can't change your own role or delete yourself.</p>
 <table>
-  <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Joined</th><th>Change role</th></tr></thead>
+  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Joined</th><th>Change role</th><th>Delete</th></tr></thead>
   <tbody>
     <% users.forEach(function(u) { %>
       <tr>
         <td><%= u.name %></td>
-        <td><%= u.email %></td>
+        <td><%= u.email || '—' %></td>
+        <td><%= u.phone || '—' %></td>
         <td><span class="badge <%= u.role %>"><%= u.role %></span></td>
         <td><%= new Date(u.created_at).toLocaleDateString() %></td>
         <td>
@@ -19,6 +20,13 @@
                 <% }) %>
               </select>
               <button class="btn small" type="submit">Save</button>
+            </form>
+          <% } else { %><span class="muted">you</span><% } %>
+        </td>
+        <td>
+          <% if (u.id !== user.id) { %>
+            <form method="POST" action="/admin/users/<%= u.id %>/delete" class="row" onsubmit="return confirm('Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone.');">
+              <button class="btn small danger" type="submit">Delete</button>
             </form>
           <% } else { %><span class="muted">you</span><% } %>
         </td>
