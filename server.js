@@ -332,9 +332,18 @@ async function issueCode(identifier, purpose, shopName) {
      VALUES ($1, $2, $3, now() + interval '10 minutes')`,
     [identifier, purpose, hashCode(code)]
   );
-  const sent = looksLikeEmail(identifier)
-    ? await notify.sendEmailCode(identifier, code, shopName)
-    : await notify.sendSmsCode(identifier, code, shopName);
+  // Send in the background: a slow mail/SMS provider must never hang
+  // registration or login. The code is already stored, so it works
+  // whenever the message lands (10-minute expiry). Only a fast failure
+  // is reported back; a slow send still counts as sent.
+  const sending = looksLikeEmail(identifier)
+    ? notify.sendEmailCode(identifier, code, shopName)
+    : notify.sendSmsCode(identifier, code, shopName);
+  sending.catch(() => {});
+  const sent = await Promise.race([
+    sending,
+    new Promise((resolve) => setTimeout(() => resolve({ ok: true, slow: true }), 4000)),
+  ]);
   if (!sent.ok) {
     console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
     return { ok: false, error: 'We could not send the code. Check the address and try resending.' };
