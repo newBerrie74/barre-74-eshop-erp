@@ -1,16 +1,21 @@
 <%- include('partials/header') %>
 <h1>Users &amp; roles</h1>
-<p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control), and can delete a user account. Deleting keeps their orders and tickets but removes the account. You can't change your own role or delete yourself.</p>
+<p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control), pause or reactivate an account, and delete a user. Deleting keeps their orders and tickets but removes the account. You can't change your own role, pause, or delete yourself.</p>
 <table>
-  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Role</th><th>Joined</th><th>Change role</th><th>Delete</th></tr></thead>
+  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Date of birth</th><th>Role</th><th>Status</th><th>Registered</th><th>Change role</th><th>Pause / delete</th></tr></thead>
   <tbody>
     <% users.forEach(function(u) { %>
       <tr>
-        <td><%= u.name %></td>
+        <td>
+          <% if (u.avatar_url) { %><img class="avatar" src="<%= u.avatar_url %>" alt=""> <% } %>
+          <%= u.name %>
+        </td>
         <td><%= u.email || '—' %></td>
         <td><%= u.phone || '—' %></td>
+        <td><%= u.date_of_birth ? new Date(u.date_of_birth).toLocaleDateString() : '—' %></td>
         <td><span class="badge <%= u.role %>"><%= u.role %></span></td>
-        <td><%= new Date(u.created_at).toLocaleDateString() %></td>
+        <td><span class="badge <%= u.status === 'paused' ? 'pending' : 'paid' %>"><%= u.status || 'active' %></span></td>
+        <td><%= new Date(u.created_at).toLocaleString() %></td>
         <td>
           <% if (u.id !== user.id) { %>
             <form method="POST" action="/admin/users/<%= u.id %>/role" class="row">
@@ -25,9 +30,17 @@
         </td>
         <td>
           <% if (u.id !== user.id) { %>
-            <form method="POST" action="/admin/users/<%= u.id %>/delete" class="row" onsubmit="return confirm('Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone.');">
-              <button class="btn small danger" type="submit">Delete</button>
-            </form>
+            <div class="row">
+              <form method="POST" action="/admin/users/<%= u.id %>/status" class="inline"
+                    onsubmit="return confirm('<%= u.status === 'paused' ? 'Reactivate' : 'Pause' %> the account for <%= u.name %>?');">
+                <input type="hidden" name="status" value="<%= u.status === 'paused' ? 'active' : 'paused' %>">
+                <button class="btn small secondary" type="submit"><%= u.status === 'paused' ? 'Reactivate' : 'Pause' %></button>
+              </form>
+              <form method="POST" action="/admin/users/<%= u.id %>/delete" class="inline"
+                    onsubmit="return confirm('Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone.');">
+                <button class="btn small danger" type="submit">Delete</button>
+              </form>
+            </div>
           <% } else { %><span class="muted">you</span><% } %>
         </td>
       </tr>
