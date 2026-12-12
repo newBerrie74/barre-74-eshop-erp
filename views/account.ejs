@@ -1,0 +1,136 @@
+<%- include('partials/header') %>
+<script src="/password-toggle.js" defer></script>
+<script src="/photo-compress.js" defer></script>
+<h1>My account</h1>
+<% if (notice) { %><p class="alert ok"><%= notice %></p><% } %>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+
+<section class="account-section">
+  <h2>Profile</h2>
+  <div class="avatar-row">
+    <% if (account.avatar_url) { %>
+      <img class="avatar avatar-large" src="<%= account.avatar_url %>" alt="Your profile photo">
+    <% } else { %>
+      <span class="avatar avatar-large avatar-initial"><%= (account.first_name || account.name || '?').charAt(0).toUpperCase() %></span>
+    <% } %>
+    <form method="POST" action="/account/avatar" enctype="multipart/form-data" class="row" data-photo-form>
+      <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif" required>
+      <button class="btn small" type="submit"><%= account.avatar_url ? 'Change photo' : 'Upload photo' %></button>
+    </form>
+    <% if (account.avatar_url) { %>
+      <form method="POST" action="/account/avatar/remove" class="inline">
+        <button class="linklike danger" type="submit">Remove photo</button>
+      </form>
+    <% } %>
+  </div>
+
+  <form method="POST" action="/account/profile" class="form account-form">
+    <label>First name <input type="text" name="first_name" value="<%= account.first_name || '' %>" autocomplete="given-name" required></label>
+    <label>Middle name <span class="muted">(optional)</span> <input type="text" name="middle_name" value="<%= account.middle_name || '' %>" autocomplete="additional-name"></label>
+    <label>Last name <input type="text" name="last_name" value="<%= account.last_name || '' %>" autocomplete="family-name" required></label>
+    <label>Date of birth
+      <input type="date" name="date_of_birth" id="dateOfBirth"
+             value="<%= account.date_of_birth ? new Date(account.date_of_birth).toISOString().slice(0, 10) : '' %>"
+             autocomplete="bday" required>
+    </label>
+    <button class="btn" type="submit">Save profile</button>
+  </form>
+</section>
+
+<section class="account-section">
+  <h2>Email &amp; phone</h2>
+  <p>
+    Email: <strong><%= account.email || 'not set' %></strong>
+    <% if (account.email) { %><span class="badge <%= account.email_verified ? 'paid' : 'pending' %>"><%= account.email_verified ? 'verified' : 'not verified' %></span><% } %>
+    <br>
+    Phone: <strong><%= account.phone || 'not set' %></strong>
+    <% if (account.phone) { %><span class="badge <%= account.phone_verified ? 'paid' : 'pending' %>"><%= account.phone_verified ? 'verified' : 'not verified' %></span><% } %>
+  </p>
+  <p class="muted">To change your email or phone, we send a 6-digit code to the new one. The change only applies after you enter that code.</p>
+
+  <% if (pendingContact) { %>
+    <form method="POST" action="/account/contact/verify" class="form account-form">
+      <p>Enter the code sent to <strong><%= pendingContact.value %></strong>:</p>
+      <label>6-digit code
+        <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+      </label>
+      <button class="btn" type="submit">Verify and save</button>
+    </form>
+    <form method="POST" action="/account/contact/cancel" class="inline">
+      <button class="linklike" type="submit">Cancel this change</button>
+    </form>
+  <% } else { %>
+    <form method="POST" action="/account/contact" class="form account-form">
+      <input type="hidden" name="field" value="email">
+      <label>New email <input type="email" name="value" placeholder="you@example.com" autocomplete="email" required></label>
+      <button class="btn secondary" type="submit">Send code to new email</button>
+    </form>
+    <form method="POST" action="/account/contact" class="form account-form">
+      <input type="hidden" name="field" value="phone">
+      <label>New phone number <input type="tel" name="value" placeholder="024 123 4567" autocomplete="tel" required></label>
+      <button class="btn secondary" type="submit">Send code to new phone</button>
+      <% if (!smsCodesReady) { %><span class="muted">SMS codes are not set up on this shop yet.</span><% } %>
+    </form>
+  <% } %>
+</section>
+
+<section class="account-section">
+  <h2>Password</h2>
+  <form method="POST" action="/account/password" class="form account-form" id="passwordForm">
+    <label>Current password
+      <span class="password-field">
+        <input type="password" name="current_password" id="current_password" autocomplete="current-password" required>
+        <button type="button" class="btn ghost small" data-toggle-password="current_password">Show</button>
+      </span>
+    </label>
+    <label>New password
+      <span class="password-field">
+        <input type="password" name="new_password" id="new_password" minlength="6" autocomplete="new-password" required>
+        <button type="button" class="btn ghost small" data-toggle-password="new_password">Show</button>
+      </span>
+    </label>
+    <label>Confirm new password
+      <span class="password-field">
+        <input type="password" name="confirm_password" id="confirm_password" minlength="6" autocomplete="new-password" required>
+        <button type="button" class="btn ghost small" data-toggle-password="confirm_password">Show</button>
+      </span>
+    </label>
+    <p class="alert" id="passwordMismatch" hidden>The two new passwords do not match.</p>
+    <button class="btn" type="submit">Change password</button>
+  </form>
+</section>
+
+<section class="account-section danger-zone">
+  <h2>Pause or delete account</h2>
+  <% if (account.role === 'admin') { %>
+    <p class="muted">Admin accounts cannot be paused or deleted here, so the shop is never left without an admin. Another admin can do it from the Users page.</p>
+  <% } else { %>
+    <p class="muted"><strong>Pause:</strong> you will be logged out and cannot log in until the shop reactivates your account. <strong>Delete:</strong> your account is removed permanently; past orders are kept by the shop. Both need your password.</p>
+    <form method="POST" action="/account/pause" class="form account-form"
+          onsubmit="return confirm('Pause your account? You will be logged out and cannot log in until the shop reactivates it.');">
+      <label>Your password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn secondary" type="submit">Pause my account</button>
+    </form>
+    <form method="POST" action="/account/delete" class="form account-form"
+          onsubmit="return confirm('Delete your account permanently? This cannot be undone.');">
+      <label>Your password <input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="btn danger" type="submit">Delete my account</button>
+    </form>
+  <% } %>
+</section>
+
+<script>
+  (function () {
+    var d = new Date();
+    d.setFullYear(d.getFullYear() - 18);
+    document.getElementById('dateOfBirth').max = d.toISOString().slice(0, 10);
+  })();
+  document.getElementById('passwordForm').addEventListener('submit', function (ev) {
+    if (document.getElementById('new_password').value !== document.getElementById('confirm_password').value) {
+      ev.preventDefault();
+      document.getElementById('passwordMismatch').hidden = false;
+    }
+  });
+</script>
+<%- include('partials/footer') %>
