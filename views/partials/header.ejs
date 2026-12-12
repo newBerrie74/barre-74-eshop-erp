@@ -30,6 +30,7 @@
   <nav class="menu-panel" id="mainMenu" aria-label="Main menu">
     <a href="/">Shop</a>
     <% if (user) { %>
+      <a href="/account">My account</a>
       <a href="/orders">My Orders</a>
       <a href="/support">Support</a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
@@ -50,13 +51,35 @@
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
     <% if (user) { %>
-      <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out (<%= user.name %>)</button></form>
+      <a class="account-link" href="/account" title="My account">
+        <% if (user.avatar_url) { %><img class="avatar" src="<%= user.avatar_url %>" alt=""><% } else { %><span class="avatar avatar-initial"><%= (user.first_name || user.name || '?').charAt(0).toUpperCase() %></span><% } %>
+        <span><%= user.first_name || user.name %></span>
+      </a>
+      <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out</button></form>
     <% } else { %>
       <a href="/login">Log in</a>
       <a href="/register" class="btn">Create account</a>
     <% } %>
   </div>
 </header>
+<% if (greet) { %>
+  <div class="greet-banner" id="greetBanner" role="status">
+    <span id="greetText" data-name="<%= greet %>">Welcome back, <%= greet %>!</span>
+    <button type="button" class="greet-close" id="greetClose" aria-label="Dismiss">&times;</button>
+  </div>
+  <script>
+  // Greet by the visitor's own device clock: morning / afternoon / evening.
+  (function () {
+    var h = new Date().getHours();
+    var word = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    var el = document.getElementById('greetText');
+    el.textContent = word + ', ' + el.getAttribute('data-name') + '!';
+    var banner = document.getElementById('greetBanner');
+    document.getElementById('greetClose').addEventListener('click', function () { banner.remove(); });
+    setTimeout(function () { if (banner.parentNode) banner.remove(); }, 9000);
+  })();
+  </script>
+<% } %>
 <script>
 (function () {
   var btn = document.getElementById('menuBtn');
