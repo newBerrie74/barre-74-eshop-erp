@@ -11,11 +11,11 @@
   --radius-sm: 0.75rem;
   --text: #1b2340;
   --muted: #5b6480;
-  --glass: rgba(255, 255, 255, 0.55);
-  --glass-strong: rgba(255, 255, 255, 0.72);
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.90);
   --glass-border: rgba(255, 255, 255, 0.65);
   --glass-shadow: 0 8px 32px rgba(31, 38, 90, 0.14);
-  --input-bg: rgba(255, 255, 255, 0.75);
+  --input-bg: rgba(255, 255, 255, 0.90);
   --hairline: rgba(27, 35, 64, 0.10);
   --bg-base: #eef1ff;
   --bg-1: #c7d2fe; --bg-2: #f5d0fe; --bg-3: #a5f3fc; --bg-4: #fde68a;
@@ -25,11 +25,11 @@
 html[data-theme="dark"] {
   --text: #eef1ff;
   --muted: #a6aed0;
-  --glass: rgba(22, 27, 48, 0.48);
-  --glass-strong: rgba(22, 27, 48, 0.68);
+  --glass: rgba(22, 27, 48, 0.72);
+  --glass-strong: rgba(22, 27, 48, 0.88);
   --glass-border: rgba(255, 255, 255, 0.14);
   --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
-  --input-bg: rgba(255, 255, 255, 0.08);
+  --input-bg: rgba(255, 255, 255, 0.14);
   --hairline: rgba(255, 255, 255, 0.12);
   --bg-base: #0b0f22;
   color-scheme: dark;
