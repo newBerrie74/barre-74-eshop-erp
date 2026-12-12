@@ -191,11 +191,20 @@ app.use(async (req, res, next) => {
   res.locals.user = null;
   if (req.session.userId) {
     const { rows } = await pool.query(
-      'SELECT id, name, email, role FROM users WHERE id = $1', [req.session.userId]
+      'SELECT id, name, first_name, email, phone, role, avatar_url, status FROM users WHERE id = $1',
+      [req.session.userId]
     ).catch(() => ({ rows: [] }));
     res.locals.user = rows[0] || null;
-    if (!res.locals.user) delete req.session.userId;
+    // A paused (or deleted) account loses its session immediately.
+    if (!res.locals.user || res.locals.user.status === 'paused') {
+      res.locals.user = null;
+      delete req.session.userId;
+    }
   }
+  // One-time greeting set right after login; the header picks
+  // morning/afternoon/evening from the visitor's own device clock.
+  res.locals.greet = req.session.greet || null;
+  delete req.session.greet;
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'CAD');
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   // Cart item count for the header badge (no database hit: the cart lives
@@ -256,6 +265,31 @@ function normalizePhone(value) {
 
 function looksLikeEmail(value) {
   return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value || '');
+}
+
+function displayName(first, middle, last) {
+  return [first, middle, last].map((p) => String(p || '').trim()).filter(Boolean).join(' ');
+}
+function firstNameOf(user) {
+  return user.first_name || String(user.name || '').split(' ')[0] || 'there';
+}
+// Date of birth must be a real date and make the person 18 or older.
+function validDob(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const dob = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (dob.getUTCFullYear() !== +m[1] || dob.getUTCMonth() !== +m[2] - 1 || dob.getUTCDate() !== +m[3]) return null;
+  const now = new Date();
+  let age = now.getUTCFullYear() - dob.getUTCFullYear();
+  if (now.getUTCMonth() < dob.getUTCMonth() ||
+      (now.getUTCMonth() === dob.getUTCMonth() && now.getUTCDate() < dob.getUTCDate())) age -= 1;
+  if (age < 18 || age > 120) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+// Start a logged-in session and queue the time-of-day greeting.
+function loginUser(req, user) {
+  req.session.userId = user.id;
+  req.session.greet = firstNameOf(user);
 }
 
 async function findUserByIdentifier(identifier) {
@@ -346,15 +380,24 @@ function channelToVerify(email, phone) {
 
 app.get('/register', (req, res) => res.render('register', { error: null, values: {} }));
 app.post('/register', async (req, res) => {
-  const name = String(req.body.name || '').trim();
+  const firstName = String(req.body.first_name || '').trim();
+  const middleName = String(req.body.middle_name || '').trim();
+  const lastName = String(req.body.last_name || '').trim();
+  const dob = validDob(req.body.date_of_birth);
   const email = normalizeEmail(req.body.email);
   const phone = normalizePhone(req.body.phone);
   const password = String(req.body.password || '');
   const confirm = String(req.body.confirm_password || '');
-  const values = { name, email: email || '', phone: phone || '' };
+  const values = {
+    first_name: firstName, middle_name: middleName, last_name: lastName,
+    date_of_birth: String(req.body.date_of_birth || ''),
+    email: email || '', phone: phone || '',
+  };
   const fail = (error) => res.render('register', { error, values });
 
-  if (!name) return fail('Please enter your name.');
+  if (!firstName) return fail('Please enter your first name.');
+  if (!lastName) return fail('Please enter your last name.');
+  if (!dob) return fail('Please enter your date of birth. You must be 18 or older to create an account.');
   if (!email && !phone) return fail('Enter an email address or a phone number (one is enough).');
   if (email && !looksLikeEmail(email)) return fail('That email address does not look right.');
   if (phone && !/^\+?\d{9,15}$/.test(phone)) return fail('That phone number does not look right.');
@@ -367,10 +410,15 @@ app.post('/register', async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
     const verifyChannel = channelToVerify(email, phone);
     const { rows } = await pool.query(
-      `INSERT INTO users (name, email, phone, email_verified, phone_verified, password_hash, role)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      `INSERT INTO users (name, first_name, middle_name, last_name, date_of_birth,
+                          email, phone, email_verified, phone_verified, password_hash, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [
-        name,
+        displayName(firstName, middleName, lastName),
+        firstName,
+        middleName || null,
+        lastName,
+        dob,
         email,
         phone,
         Boolean(email) && verifyChannel !== email,
@@ -391,7 +439,7 @@ app.post('/register', async (req, res) => {
         notice: issued.ok ? notice : null,
       });
     }
-    req.session.userId = rows[0].id;
+    loginUser(req, { id: rows[0].id, first_name: firstName });
     res.redirect(role === 'admin' ? '/dashboard' : '/');
   } catch (e) {
     if (e.code === '23505') {
@@ -425,12 +473,19 @@ app.post('/verify', async (req, res) => {
       notice: null,
     });
   }
+  if (user.status === 'paused') {
+    return res.render('verify', {
+      identifier, purpose,
+      error: 'This account is paused. Contact the shop to reactivate it.',
+      notice: null,
+    });
+  }
   if (looksLikeEmail(identifier)) {
     await pool.query('UPDATE users SET email_verified = TRUE WHERE id = $1', [user.id]);
   } else {
     await pool.query('UPDATE users SET phone_verified = TRUE WHERE id = $1', [user.id]);
   }
-  req.session.userId = user.id;
+  loginUser(req, user);
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
@@ -460,6 +515,11 @@ app.post('/verify/resend', async (req, res) => {
 app.get('/login', (req, res) =>
   res.render('login', {
     error: null,
+    notice: req.query.paused
+      ? 'Your account has been paused. Contact the shop if you want it reactivated.'
+      : req.query.deleted
+        ? 'Your account has been deleted.'
+        : null,
     codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
   })
 );
@@ -469,11 +529,15 @@ app.post('/login', async (req, res) => {
   const fail = (error) =>
     res.render('login', {
       error,
+      notice: null,
       codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
     });
   const user = await findUserByIdentifier(identifier);
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return fail('Wrong email/phone or password.');
+  }
+  if (user.status === 'paused') {
+    return fail('This account is paused. Contact the shop to reactivate it.');
   }
   // Account exists but never confirmed its code: send a fresh one.
   const channel = looksLikeEmail(identifier) ? user.email : user.phone;
@@ -492,7 +556,7 @@ app.post('/login', async (req, res) => {
         : null,
     });
   }
-  req.session.userId = user.id;
+  loginUser(req, user);
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
@@ -511,7 +575,7 @@ app.post('/login/code', async (req, res) => {
     });
   }
   const user = await findUserByIdentifier(identifier);
-  if (user) await issueCode(identifier, 'login', res.locals.settings.shop_name);
+  if (user && user.status !== 'paused') await issueCode(identifier, 'login', res.locals.settings.shop_name);
   // Same message either way, so this never reveals whether an account exists.
   res.render('verify', {
     identifier,
@@ -524,6 +588,192 @@ app.post('/login/code', async (req, res) => {
 app.post('/logout', (req, res) => {
   req.session.destroy(() => res.redirect('/'));
 });
+
+// ---- my account: profile, contact, password, pause/delete -----------------
+async function fullUser(id) {
+  const { rows } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+  return rows[0] || null;
+}
+async function renderAccount(req, res, extra = {}) {
+  const account = await fullUser(res.locals.user.id);
+  res.render('account', {
+    account,
+    pendingContact: req.session.pendingContact || null,
+    error: null,
+    notice: null,
+    emailCodesReady: notify.emailConfigured(),
+    smsCodesReady: notify.smsConfigured(),
+    ...extra,
+  });
+}
+
+app.get('/account', requireLogin, async (req, res) => {
+  const notices = {
+    profile: 'Your profile has been updated.',
+    avatar: 'Your profile photo has been updated.',
+    contact: 'Your contact details have been updated and verified.',
+    password: 'Your password has been changed.',
+  };
+  await renderAccount(req, res, { notice: notices[req.query.saved] || null });
+});
+
+app.post('/account/profile', requireLogin, async (req, res) => {
+  const firstName = String(req.body.first_name || '').trim();
+  const middleName = String(req.body.middle_name || '').trim();
+  const lastName = String(req.body.last_name || '').trim();
+  const dob = validDob(req.body.date_of_birth);
+  if (!firstName || !lastName) {
+    return renderAccount(req, res, { error: 'First name and last name are required.' });
+  }
+  if (!dob) {
+    return renderAccount(req, res, { error: 'Please enter a valid date of birth. You must be 18 or older.' });
+  }
+  await pool.query(
+    `UPDATE users SET first_name = $1, middle_name = $2, last_name = $3,
+            date_of_birth = $4, name = $5 WHERE id = $6`,
+    [firstName, middleName || null, lastName, dob,
+     displayName(firstName, middleName, lastName), res.locals.user.id]
+  );
+  res.redirect('/account?saved=profile');
+});
+
+// Avatar upload: one image, same storage as product photos.
+function handleAvatarUpload(req, res, next) {
+  upload.single('avatar')(req, res, async (err) => {
+    if (err) {
+      if (req.file) fs.unlink(req.file.path, () => {});
+      return renderAccount(req, res, { error: `Photo upload failed: ${err.message}` });
+    }
+    next();
+  });
+}
+app.post('/account/avatar', requireLogin, handleAvatarUpload, async (req, res) => {
+  if (!req.file) return renderAccount(req, res, { error: 'Choose a photo first.' });
+  const stored = await storePhoto(req.file);
+  if (!stored.ok) return renderAccount(req, res, { error: stored.error });
+  const account = await fullUser(res.locals.user.id);
+  if (account.avatar_url) removePhoto(account.avatar_url);
+  await pool.query('UPDATE users SET avatar_url = $1 WHERE id = $2', [stored.url, account.id]);
+  res.redirect('/account?saved=avatar');
+});
+app.post('/account/avatar/remove', requireLogin, async (req, res) => {
+  const account = await fullUser(res.locals.user.id);
+  if (account.avatar_url) removePhoto(account.avatar_url);
+  await pool.query('UPDATE users SET avatar_url = NULL WHERE id = $1', [account.id]);
+  res.redirect('/account?saved=avatar');
+});
+
+// Change email/phone: a code goes to the NEW address/number and the change
+// only applies once that code is entered.
+app.post('/account/contact', requireLogin, async (req, res) => {
+  const field = req.body.field === 'phone' ? 'phone' : 'email';
+  const value = field === 'email' ? normalizeEmail(req.body.value) : normalizePhone(req.body.value);
+  const account = await fullUser(res.locals.user.id);
+  if (!value) return renderAccount(req, res, { error: `Enter your new ${field}.` });
+  if (field === 'email' && !looksLikeEmail(value)) {
+    return renderAccount(req, res, { error: 'That email address does not look right.' });
+  }
+  if (field === 'phone' && !/^\+?\d{9,15}$/.test(value)) {
+    return renderAccount(req, res, { error: 'That phone number does not look right.' });
+  }
+  if (value === account[field]) {
+    return renderAccount(req, res, { error: `That is already your ${field}.` });
+  }
+  const providerReady = field === 'email' ? notify.emailConfigured() : notify.smsConfigured();
+  if (!providerReady) {
+    return renderAccount(req, res, {
+      error: field === 'email'
+        ? 'Email verification is not set up on this shop yet.'
+        : 'SMS verification is not set up on this shop yet, so phone numbers cannot be changed here.',
+    });
+  }
+  const taken = await pool.query(
+    `SELECT id FROM users WHERE ${field} = $1 AND id <> $2`, [value, account.id]
+  );
+  if (taken.rows.length) {
+    return renderAccount(req, res, { error: `That ${field} already belongs to another account.` });
+  }
+  const issued = await issueCode(value, 'change', res.locals.settings.shop_name);
+  if (!issued.ok) return renderAccount(req, res, { error: issued.error });
+  req.session.pendingContact = { field, value };
+  await renderAccount(req, res, {
+    notice: `We sent a 6-digit code to ${value}. Enter it below to confirm the change.`,
+  });
+});
+app.post('/account/contact/verify', requireLogin, async (req, res) => {
+  const pending = req.session.pendingContact;
+  if (!pending) return renderAccount(req, res, { error: 'Start the change again to get a new code.' });
+  const result = await checkCode(pending.value, 'change', req.body.code);
+  if (!result.ok) return renderAccount(req, res, { error: result.error });
+  const verifiedCol = pending.field === 'email' ? 'email_verified' : 'phone_verified';
+  try {
+    await pool.query(
+      `UPDATE users SET ${pending.field} = $1, ${verifiedCol} = TRUE WHERE id = $2`,
+      [pending.value, res.locals.user.id]
+    );
+  } catch (e) {
+    if (e.code === '23505') {
+      delete req.session.pendingContact;
+      return renderAccount(req, res, { error: `That ${pending.field} already belongs to another account.` });
+    }
+    throw e;
+  }
+  delete req.session.pendingContact;
+  res.redirect('/account?saved=contact');
+});
+app.post('/account/contact/cancel', requireLogin, (req, res) => {
+  delete req.session.pendingContact;
+  res.redirect('/account');
+});
+
+app.post('/account/password', requireLogin, async (req, res) => {
+  const account = await fullUser(res.locals.user.id);
+  const current = String(req.body.current_password || '');
+  const next = String(req.body.new_password || '');
+  const confirm = String(req.body.confirm_password || '');
+  if (!(await bcrypt.compare(current, account.password_hash))) {
+    return renderAccount(req, res, { error: 'Your current password is not correct.' });
+  }
+  if (next.length < 6) {
+    return renderAccount(req, res, { error: 'New password must be at least 6 characters.' });
+  }
+  if (next !== confirm) {
+    return renderAccount(req, res, { error: 'The two new passwords do not match.' });
+  }
+  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+    await bcrypt.hash(next, 10), account.id,
+  ]);
+  res.redirect('/account?saved=password');
+});
+
+// Pause or delete your own account. Both need your password. Admins cannot
+// pause/delete themselves here, so the shop is never left without an admin;
+// another admin can do it from the Users page.
+async function ownAccountAction(req, res, action) {
+  const account = await fullUser(res.locals.user.id);
+  if (account.role === 'admin') {
+    return renderAccount(req, res, {
+      error: 'Admin accounts cannot be paused or deleted here. Ask another admin to do it from the Users page.',
+    });
+  }
+  const password = String(req.body.password || '');
+  if (!(await bcrypt.compare(password, account.password_hash))) {
+    return renderAccount(req, res, { error: 'Your password is not correct.' });
+  }
+  if (action === 'pause') {
+    await pool.query("UPDATE users SET status = 'paused' WHERE id = $1", [account.id]);
+    return req.session.destroy(() => res.redirect('/login?paused=1'));
+  }
+  const identifiers = [account.email, account.phone].filter(Boolean);
+  if (identifiers.length) {
+    await pool.query('DELETE FROM verification_codes WHERE identifier = ANY($1)', [identifiers]);
+  }
+  if (account.avatar_url) removePhoto(account.avatar_url);
+  await pool.query('DELETE FROM users WHERE id = $1', [account.id]);
+  return req.session.destroy(() => res.redirect('/login?deleted=1'));
+}
+app.post('/account/pause', requireLogin, (req, res) => ownAccountAction(req, res, 'pause'));
+app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, res, 'delete'));
 
 // ---- shop ----------------------------------------------------------------
 app.get('/', async (req, res) => {
@@ -993,8 +1243,23 @@ app.post('/admin/inventory/:id/restock', requireAdmin, async (req, res) => {
 
 // ---- users & roles (admin) -------------------------------------------------
 app.get('/admin/users', requireAdmin, async (req, res) => {
-  const { rows: users } = await pool.query('SELECT id, name, email, phone, role, created_at FROM users ORDER BY created_at');
+  const { rows: users } = await pool.query(
+    `SELECT id, name, first_name, middle_name, last_name, date_of_birth,
+            email, phone, role, status, avatar_url, created_at
+     FROM users ORDER BY created_at`
+  );
   res.render('users', { users });
+});
+
+// Pause or reactivate a user account (admin only, never yourself).
+app.post('/admin/users/:id/status', requireAdmin, async (req, res) => {
+  const targetId = parseInt(req.params.id, 10);
+  const status = req.body.status === 'paused' ? 'paused' : 'active';
+  if (!targetId || targetId === res.locals.user.id) {
+    return res.redirect('/admin/users?error=self');
+  }
+  await pool.query('UPDATE users SET status = $1 WHERE id = $2', [status, targetId]);
+  res.redirect('/admin/users');
 });
 
 // Delete a user account (admin only). Orders and tickets are kept; their
