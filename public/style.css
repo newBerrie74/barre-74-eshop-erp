@@ -484,3 +484,6 @@ details summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
 /* Notifications bell + list */
 .bell-link { position: relative; text-decoration: none; font-size: 1.05rem; }
 .notif-unread { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
+
+/* Support ticket attachments */
+.ticket-attachment-img { max-width: 320px; max-height: 320px; border-radius: 12px; display: block; }
