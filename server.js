@@ -332,22 +332,19 @@ async function issueCode(identifier, purpose, shopName) {
      VALUES ($1, $2, $3, now() + interval '10 minutes')`,
     [identifier, purpose, hashCode(code)]
   );
-  // Send in the background: a slow mail/SMS provider must never hang
-  // registration or login. The code is already stored, so it works
-  // whenever the message lands (10-minute expiry). Only a fast failure
-  // is reported back; a slow send still counts as sent.
+  // Send fully in the background: a slow mail/SMS provider must never
+  // hang registration or login (Gmail from Render can take very long,
+  // which closed connections on phones). The code is already stored,
+  // so it works whenever the message lands (10-minute expiry), and
+  // every code page has a resend option if it does not arrive.
   const sending = looksLikeEmail(identifier)
     ? notify.sendEmailCode(identifier, code, shopName)
     : notify.sendSmsCode(identifier, code, shopName);
-  sending.catch(() => {});
-  const sent = await Promise.race([
-    sending,
-    new Promise((resolve) => setTimeout(() => resolve({ ok: true, slow: true }), 4000)),
-  ]);
-  if (!sent.ok) {
-    console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
-    return { ok: false, error: 'We could not send the code. Check the address and try resending.' };
-  }
+  sending
+    .then((sent) => {
+      if (!sent.ok) console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
+    })
+    .catch((e) => console.error(`Could not send ${purpose} code to ${identifier}: ${e.message}`));
   return { ok: true };
 }
 
@@ -405,7 +402,6 @@ app.post('/register', async (req, res) => {
   const fail = (error) => res.render('register', { error, values });
 
   if (!firstName) return fail('Please enter your first name.');
-  if (!middleName) return fail('Please enter your middle name.');
   if (!lastName) return fail('Please enter your last name.');
   if (!dob) return fail('Please enter your date of birth. You must be 18 or older to create an account.');
   if (!email) return fail('Please enter your email address.');
@@ -688,8 +684,8 @@ app.post('/account/profile', requireLogin, async (req, res) => {
   const middleName = String(req.body.middle_name || '').trim();
   const lastName = String(req.body.last_name || '').trim();
   const dob = validDob(req.body.date_of_birth);
-  if (!firstName || !middleName || !lastName) {
-    return renderAccount(req, res, { error: 'First, middle and last name are all required.' });
+  if (!firstName || !lastName) {
+    return renderAccount(req, res, { error: 'First name and last name are required.' });
   }
   if (!dob) {
     return renderAccount(req, res, { error: 'Please enter a valid date of birth. You must be 18 or older.' });
