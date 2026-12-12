@@ -456,3 +456,7 @@ details summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
   .greet-banner { width: calc(100% - 0.8rem); }
   .account-link span:last-child { display: none; }
 }
+
+.phone-field { display: flex; gap: .5rem; }
+.phone-field select { flex: 0 1 46%; min-width: 0; }
+.phone-field input { flex: 1 1 auto; min-width: 0; }
