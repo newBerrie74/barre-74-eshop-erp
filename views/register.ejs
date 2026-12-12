@@ -1,21 +1,24 @@
 <%- include('partials/header') %>
 <script src="/password-toggle.js" defer></script>
 <h1>Create an account</h1>
-<p class="muted">Create an account to shop at <%= settings.shop_name %>. Register with your email or your phone number — one is enough. The very first account created on a fresh shop becomes the admin.</p>
+<p class="muted">Create an account to shop at <%= settings.shop_name %>. Register with your email or your phone number — one is enough. You must be 18 or older. The very first account created on a fresh shop becomes the admin.</p>
 <% if (error) { %><p class="alert"><%= error %></p><% } %>
 <form method="POST" action="/register" class="form" id="registerForm">
-  <label>Name <input type="text" name="name" value="<%= values.name || '' %>" required></label>
-  <label>Email <input type="email" name="email" value="<%= values.email || '' %>" placeholder="you@example.com"></label>
-  <label>Phone number <input type="tel" name="phone" value="<%= values.phone || '' %>" placeholder="024 123 4567"></label>
+  <label>First name <input type="text" name="first_name" value="<%= values.first_name || '' %>" autocomplete="given-name" required></label>
+  <label>Middle name <span class="muted">(optional)</span> <input type="text" name="middle_name" value="<%= values.middle_name || '' %>" autocomplete="additional-name"></label>
+  <label>Last name <input type="text" name="last_name" value="<%= values.last_name || '' %>" autocomplete="family-name" required></label>
+  <label>Date of birth <input type="date" name="date_of_birth" id="dateOfBirth" value="<%= values.date_of_birth || '' %>" autocomplete="bday" required></label>
+  <label>Email <input type="email" name="email" value="<%= values.email || '' %>" placeholder="you@example.com" autocomplete="email"></label>
+  <label>Phone number <input type="tel" name="phone" value="<%= values.phone || '' %>" placeholder="024 123 4567" autocomplete="tel"></label>
   <label>Password
     <span class="password-field">
-      <input type="password" name="password" id="password" minlength="6" required>
+      <input type="password" name="password" id="password" minlength="6" autocomplete="new-password" required>
       <button type="button" class="btn ghost small" data-toggle-password="password">Show</button>
     </span>
   </label>
   <label>Confirm password
     <span class="password-field">
-      <input type="password" name="confirm_password" id="confirm_password" minlength="6" required>
+      <input type="password" name="confirm_password" id="confirm_password" minlength="6" autocomplete="new-password" required>
       <button type="button" class="btn ghost small" data-toggle-password="confirm_password">Show</button>
     </span>
   </label>
@@ -24,6 +27,12 @@
 </form>
 <p>Already have an account? <a href="/login">Log in</a>.</p>
 <script>
+  // Latest allowed birth date = 18 years ago today (server checks too).
+  (function () {
+    var d = new Date();
+    d.setFullYear(d.getFullYear() - 18);
+    document.getElementById('dateOfBirth').max = d.toISOString().slice(0, 10);
+  })();
   // Warn before submitting if the two passwords differ (the server checks too).
   document.getElementById('registerForm').addEventListener('submit', function (ev) {
     var pw = document.getElementById('password').value;
