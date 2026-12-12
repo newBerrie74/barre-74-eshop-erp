@@ -49,6 +49,7 @@ h2 { font-size: 1.2rem; margin: 1.5rem 0 0.5rem; }
 .btn.small { padding: 0.4rem 0.8rem; font-size: 0.85rem; }
 .btn.ghost { background: #fff; color: var(--accent); border: 1.5px solid var(--accent); }
 .btn.block { display: block; width: 100%; }
+.btn.danger { background: #dc2626; color: #fff; }
 /* Password field with a Show/Hide button beside it. */
 .password-field { display: flex; gap: 0.5rem; align-items: stretch; }
 .password-field input { flex: 1; min-width: 0; }
