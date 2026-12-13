@@ -46,9 +46,11 @@
 
 <form method="POST" action="/support/<%= ticket.id %>/reply" class="form support-form" enctype="multipart/form-data">
   <label>Reply <textarea name="body" rows="3"></textarea></label>
-  <label>Attachments (optional, up to 5 files, 10MB each — images, PDF, Word, Excel, TXT, ZIP)
-    <input type="file" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
-  </label>
+  <div class="attach-row">
+    <button type="button" class="attach-btn" aria-label="Add photo or file" title="Add photo or file">&#128206;</button>
+    <input type="file" name="attachments" class="attach-input" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip" hidden>
+    <span class="attach-names muted">Add photo or file (up to 5, 10MB each)</span>
+  </div>
   <div class="row">
     <button class="btn" type="submit">Send reply</button>
     <% if (isStaff) { %>
