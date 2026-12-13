@@ -26,28 +26,29 @@
 <header class="topbar">
   <a class="home-btn" href="/" aria-label="Home">&#8962; Home</a>
   <nav class="header-nav" aria-label="Main menu">
-    <a href="/">Shop</a>
+    <a href="/"><span class="nav-icon">&#127978;</span>Shop</a>
+    <a href="/#products"><span class="nav-icon">&#128230;</span>All products</a>
     <% if (user) { %>
-      <a href="/orders">My Orders</a>
-      <a href="/support">Support</a>
+      <a href="/orders"><span class="nav-icon">&#129534;</span>My Orders</a>
+      <a href="/support"><span class="nav-icon">&#127911;</span>Support</a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
-        <a href="/dashboard">Dashboard</a>
-        <a href="/admin/orders">Orders</a>
+        <a href="/dashboard"><span class="nav-icon">&#128202;</span>Dashboard</a>
+        <a href="/admin/orders"><span class="nav-icon">&#128203;</span>Orders</a>
       <% } %>
       <% if (user.role === 'admin') { %>
-        <a href="/admin/inventory">Inventory</a>
-        <a href="/admin/users">Users</a>
-        <a href="/admin/settings">Settings</a>
+        <a href="/admin/inventory"><span class="nav-icon">&#128452;</span>Inventory</a>
+        <a href="/admin/users"><span class="nav-icon">&#128101;</span>Users</a>
+        <a href="/admin/settings"><span class="nav-icon">&#9881;</span>Settings</a>
       <% } %>
     <% } else { %>
-      <a href="/login">Log in</a>
-      <a href="/register">Create account</a>
+      <a href="/login"><span class="nav-icon">&#128273;</span>Log in</a>
+      <a href="/register"><span class="nav-icon">&#9997;</span>Create account</a>
     <% } %>
   </nav>
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
-    <a class="cart-link" href="/cart">Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
+    <a class="cart-link" href="/cart">&#128722; Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
     <% if (user) { %>
       <a class="account-link" href="/account" title="My account">
         <% if (user.avatar_url) { %><img class="avatar" src="<%= user.avatar_url %>" alt=""><% } else { %><span class="avatar avatar-initial"><%= (user.first_name || user.name || '?').charAt(0).toUpperCase() %></span><% } %>
@@ -55,7 +56,7 @@
       </a>
       <form class="inline" method="POST" action="/logout"><button class="linklike" type="submit">Log out</button></form>
     <% } else { %>
-      <a href="/login">Log in</a>
+      <a href="/login"><span class="nav-icon">&#128273;</span>Log in</a>
       <a href="/register" class="btn">Create account</a>
     <% } %>
   </div>
