@@ -12,7 +12,7 @@
 </div>
 
 <h2><%= isStaff ? 'All tickets' : 'My tickets' %></h2>
-<form method="POST" action="/support/new" class="form" enctype="multipart/form-data">
+<form method="POST" action="/support/new" class="form support-form" enctype="multipart/form-data">
   <label>Subject <input type="text" name="subject" required></label>
   <label>Message <textarea name="message" rows="3" required></textarea></label>
   <label>Attachments (optional, up to 5 files, 10MB each — images, PDF, Word, Excel, TXT, ZIP)
@@ -20,7 +20,7 @@
   </label>
   <button class="btn" type="submit">Open a ticket</button>
 </form>
-<table>
+<div class="table-scroll"><table>
   <thead><tr><th>#</th><th>Subject</th><% if (isStaff) { %><th>Customer</th><th>Assigned to</th><% } %><th>Status</th><th>Date</th><th></th></tr></thead>
   <tbody>
     <% tickets.forEach(function(t) { %>
@@ -34,7 +34,7 @@
       </tr>
     <% }) %>
   </tbody>
-</table>
+</table></div>
 <% if (!tickets.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
 <script>
 document.getElementById('chat-form').addEventListener('submit', async function (e) {
