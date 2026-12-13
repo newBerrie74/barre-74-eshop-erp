@@ -25,28 +25,6 @@
 <% } %>
 <header class="topbar">
   <a class="home-btn" href="/" aria-label="Home">&#8962; Home</a>
-  <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mainMenu" aria-label="Open menu">&#9776;</button>
-  <nav class="menu-panel" id="mainMenu" aria-label="Main menu">
-    <a href="/">Shop</a>
-    <% if (user) { %>
-      <a href="/account">My account</a>
-      <a href="/orders">My Orders</a>
-      <a href="/support">Support</a>
-      <a href="/notifications">Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
-      <% if (user.role === 'admin' || user.role === 'agent') { %>
-        <a href="/dashboard">Dashboard</a>
-        <a href="/admin/orders">Orders</a>
-      <% } %>
-      <% if (user.role === 'admin') { %>
-        <a href="/admin/inventory">Inventory</a>
-        <a href="/admin/users">Users</a>
-        <a href="/admin/settings">Settings</a>
-      <% } %>
-    <% } else { %>
-      <a href="/login">Log in</a>
-      <a href="/register">Create account</a>
-    <% } %>
-  </nav>
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
@@ -83,19 +61,6 @@
 <% } %>
 <script>
 (function () {
-  var btn = document.getElementById('menuBtn');
-  var menu = document.getElementById('mainMenu');
-  if (!btn || !menu) return;
-  function close() { menu.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); }
-  btn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    var open = menu.classList.toggle('open');
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-  menu.addEventListener('click', function (e) { if (e.target.tagName === 'A') close(); });
-  document.addEventListener('click', function (e) { if (!menu.contains(e.target)) close(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
-})();
 // Light/dark toggle: flips the theme and remembers it on this device.
 (function () {
   var btn = document.getElementById('themeBtn');
