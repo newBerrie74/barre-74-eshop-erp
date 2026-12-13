@@ -30,10 +30,8 @@
     <a href="/"><span class="nav-icon">&#127978;</span>Shop</a>
     <a href="/#products"><span class="nav-icon">&#128230;</span>All products</a>
     <% if (user) { %>
-      <a href="/account" class="mobile-only"><span class="nav-icon">&#128100;</span>My account</a>
       <a href="/orders"><span class="nav-icon">&#129534;</span>My Orders</a>
       <a href="/support"><span class="nav-icon">&#127911;</span>Support</a>
-      <a href="/notifications" class="mobile-only"><span class="nav-icon">&#128276;</span>Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
         <a href="/dashboard"><span class="nav-icon">&#128202;</span>Dashboard</a>
         <a href="/admin/orders"><span class="nav-icon">&#128203;</span>Orders</a>
