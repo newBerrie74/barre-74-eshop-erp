@@ -512,21 +512,26 @@ input[type="file"] { font-size: 0.92rem; }
   .header-nav { order: 3; width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 0.25rem; }
 }
 
-/* Bolder, larger header items with icons + hover */
-.header-nav a, .topbar-right a, .home-btn {
-  font-weight: 750; font-size: 1.04rem;
-  border-radius: 999px; padding: 0.45rem 0.7rem;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+/* Bolder, larger header items with icons + hover — desktop/laptop only */
+@media (min-width: 761px) {
+  .header-nav a, .topbar-right a, .home-btn {
+    font-weight: 750; font-size: 1.04rem;
+    border-radius: 999px; padding: 0.45rem 0.7rem;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+  .header-nav a:hover, .topbar-right a:hover, .home-btn:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--accent); transform: translateY(-1px);
+  }
+  .nav-icon { margin-right: 0.35rem; font-size: 1rem; }
+  .theme-btn { transition: background 0.15s ease, transform 0.15s ease; }
+  .theme-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); transform: translateY(-1px); }
+  .topbar .linklike { font-weight: 750; font-size: 1.04rem; border-radius: 999px; padding: 0.45rem 0.7rem; transition: background 0.15s ease, color 0.15s ease; }
+  .topbar .linklike:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 }
-.header-nav a:hover, .topbar-right a:hover, .home-btn:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent); transform: translateY(-1px);
+@media (max-width: 760px) {
+  .nav-icon { display: none; }
 }
-.nav-icon { margin-right: 0.35rem; font-size: 1rem; }
-.theme-btn { transition: background 0.15s ease, transform 0.15s ease; }
-.theme-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); transform: translateY(-1px); }
-.topbar .linklike { font-weight: 750; font-size: 1.04rem; border-radius: 999px; padding: 0.45rem 0.7rem; transition: background 0.15s ease, color 0.15s ease; }
-.topbar .linklike:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 
 /* Hamburger restored for mobile view only */
 .menu-btn { display: none; }
