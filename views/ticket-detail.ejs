@@ -30,7 +30,7 @@
 
 <div class="messages">
   <% messages.forEach(function(m) { %>
-    <div class="message <%= m.is_ai ? 'ai' : '' %>">
+    <div class="message <%= m.is_ai ? 'ai' : (m.user_id === user.id ? 'mine' : 'theirs') %>">
       <strong><%= m.is_ai ? 'AI assistant' : (m.author_name || 'Customer') %>:</strong>
       <% if (m.body) { %><p><%= m.body %></p><% } %>
       <% (m.attachments || []).forEach(function(a) { %>
@@ -44,7 +44,7 @@
   <% }) %>
 </div>
 
-<form method="POST" action="/support/<%= ticket.id %>/reply" class="form" enctype="multipart/form-data">
+<form method="POST" action="/support/<%= ticket.id %>/reply" class="form support-form" enctype="multipart/form-data">
   <label>Reply <textarea name="body" rows="3"></textarea></label>
   <label>Attachments (optional, up to 5 files, 10MB each — images, PDF, Word, Excel, TXT, ZIP)
     <input type="file" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
