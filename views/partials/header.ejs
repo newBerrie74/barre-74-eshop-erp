@@ -25,6 +25,27 @@
 <% } %>
 <header class="topbar">
   <a class="home-btn" href="/" aria-label="Home">&#8962; Home</a>
+  <nav class="header-nav" aria-label="Main menu">
+    <a href="/">Shop</a>
+    <% if (user) { %>
+      <a href="/account">My account</a>
+      <a href="/orders">My Orders</a>
+      <a href="/support">Support</a>
+      <a href="/notifications">Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
+      <% if (user.role === 'admin' || user.role === 'agent') { %>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/admin/orders">Orders</a>
+      <% } %>
+      <% if (user.role === 'admin') { %>
+        <a href="/admin/inventory">Inventory</a>
+        <a href="/admin/users">Users</a>
+        <a href="/admin/settings">Settings</a>
+      <% } %>
+    <% } else { %>
+      <a href="/login">Log in</a>
+      <a href="/register">Create account</a>
+    <% } %>
+  </nav>
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
