@@ -527,3 +527,17 @@ input[type="file"] { font-size: 0.92rem; }
 .theme-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); transform: translateY(-1px); }
 .topbar .linklike { font-weight: 750; font-size: 1.04rem; border-radius: 999px; padding: 0.45rem 0.7rem; transition: background 0.15s ease, color 0.15s ease; }
 .topbar .linklike:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+
+/* Hamburger restored for mobile view only */
+.menu-btn { display: none; }
+@media (max-width: 760px) {
+  .menu-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .header-nav {
+    display: none; order: 3; width: 100%;
+    flex-direction: column; align-items: stretch; gap: 0;
+    padding: 0.4rem 0.2rem;
+  }
+  .header-nav.open { display: flex; animation: menu-in 0.18s ease; }
+  .header-nav a { min-height: 48px; display: flex; align-items: center; border-bottom: 1px solid var(--hairline); border-radius: 0; }
+  .header-nav a:last-child { border-bottom: none; }
+}
