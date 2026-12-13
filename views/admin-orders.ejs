@@ -1,5 +1,6 @@
 <%- include('partials/header') %>
 <h1>Orders</h1>
+<% if (notice) { %><p class="alert ok"><%= notice %></p><% } %>
 <table>
   <thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th><th>Actions</th></tr></thead>
   <tbody>
@@ -23,6 +24,9 @@
           <a href="/orders/<%= o.id %>">View</a>
           <% if (o.status !== 'cancelled' && o.status !== 'completed') { %>
             <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="cancelled"><button class="linklike" type="submit">Cancel</button></form>
+          <% } %>
+          <% if (o.payment_status === 'paid' && o.paystack_reference) { %>
+            <form method="POST" action="/admin/orders/<%= o.id %>/refund" onsubmit="return confirm('Refund <%= money(o.total_cents) %> to the customer through Paystack? This cannot be undone.');"><button class="linklike danger" type="submit">Refund</button></form>
           <% } %>
           <form method="POST" action="/admin/orders/<%= o.id %>/delete" onsubmit="return confirm('Delete this order? Stock will be returned if it was pending or accepted.');"><button class="linklike danger" type="submit">Delete</button></form>
         </td>
