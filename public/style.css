@@ -482,3 +482,17 @@ input[type="file"] { font-size: 0.92rem; }
   .messages .message { max-width: 100%; }
   .card.chat { padding: 1rem; }
 }
+
+/* Attachment paperclip button */
+.attach-row { display: flex; align-items: center; gap: 0.65rem; }
+.attach-btn {
+  width: 2.9rem; height: 2.9rem; flex: none; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--glass-border); background: var(--glass-strong);
+  color: var(--text); font-size: 1.25rem; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.attach-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+.attach-btn.has-files { background: var(--accent); color: #fff; border-color: var(--accent); }
+.attach-names { font-size: 0.9rem; overflow-wrap: anywhere; }
