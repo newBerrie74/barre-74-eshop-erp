@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS orders (
     CHECK (status IN ('pending', 'accepted', 'completed', 'cancelled')),
   total_cents INTEGER NOT NULL DEFAULT 0,
   payment_status TEXT NOT NULL DEFAULT 'unpaid'
-    CHECK (payment_status IN ('unpaid', 'paid', 'failed')),
+    CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded')),
   paystack_reference TEXT,
   paid_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -120,9 +120,12 @@ CREATE TABLE IF NOT EXISTS orders (
 
 -- Payment columns for shops created before Paystack was added.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid'
-  CHECK (payment_status IN ('unpaid', 'paid', 'failed'));
+  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded'));
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS paystack_reference TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
+ALTER TABLE orders ADD CONSTRAINT orders_payment_status_check
+  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded'));
 
 CREATE TABLE IF NOT EXISTS order_items (
   id SERIAL PRIMARY KEY,
