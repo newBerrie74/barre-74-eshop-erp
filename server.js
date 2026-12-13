@@ -1189,7 +1189,7 @@ app.get('/admin/orders', requireStaff, async (req, res) => {
     `SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
      FROM orders o ORDER BY o.created_at DESC`
   );
-  res.render('admin-orders', { orders, filter: req.query.status || 'all' });
+  res.render('admin-orders', { orders, filter: req.query.status || 'all', notice: req.query.notice || '' });
 });
 
 app.post('/admin/orders/:id/status', requireStaff, async (req, res) => {
@@ -1293,6 +1293,23 @@ app.post('/admin/orders/:id/delete', requireStaff, async (req, res) => {
     client.release();
   }
   res.redirect('/admin/orders');
+});
+
+
+// Refund a paid order in full through Paystack (admin only).
+app.post('/admin/orders/:id/refund', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+  const order = rows[0];
+  if (!order) return res.redirect('/admin/orders?notice=' + encodeURIComponent('Order not found.'));
+  if (order.payment_status !== 'paid' || !order.paystack_reference) {
+    return res.redirect('/admin/orders?notice=' + encodeURIComponent('Only paid Paystack orders can be refunded.'));
+  }
+  const result = await paystack.refundTransaction(order.paystack_reference, order.total_cents);
+  if (!result.ok) {
+    return res.redirect('/admin/orders?notice=' + encodeURIComponent('Refund failed: ' + result.error));
+  }
+  await pool.query("UPDATE orders SET payment_status = 'refunded' WHERE id = $1", [order.id]);
+  res.redirect('/admin/orders?notice=' + encodeURIComponent(`Refund sent for order #${order.id} (Paystack status: ${result.status}).`));
 });
 
 // ---- inventory (admin) ----------------------------------------------------
