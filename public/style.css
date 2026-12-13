@@ -462,3 +462,23 @@ details summary { cursor: pointer; color: var(--accent); padding: 0.4rem 0; }
 /* Support ticket attachments */
 .ticket-attachment-img { max-width: 320px; max-height: 320px; border-radius: 12px; display: block; }
 
+
+/* ---- support & ticketing fixes ------------------------------------------ */
+.card.chat { padding: 1.15rem 1.25rem; }
+.card.chat h2 { margin-top: 0; }
+#chat-form { flex-wrap: nowrap; }
+#chat-input { flex: 1; min-width: 0; width: auto; }
+.form.support-form { max-width: none; margin: 0 0 1.25rem; }
+.table-scroll { overflow-x: auto; border-radius: var(--radius); margin-bottom: 1rem; }
+.table-scroll table { min-width: 560px; margin: 0; }
+.row select { width: auto; flex: 1 1 160px; min-width: 0; }
+.messages .message { max-width: 85%; overflow-wrap: anywhere; }
+.messages .message.mine { align-self: flex-end; background: color-mix(in srgb, var(--accent) 14%, var(--glass)); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.messages .message.theirs { align-self: flex-start; }
+.messages .message.ai { align-self: flex-start; }
+textarea { resize: vertical; }
+input[type="file"] { font-size: 0.92rem; }
+@media (max-width: 560px) {
+  .messages .message { max-width: 100%; }
+  .card.chat { padding: 1rem; }
+}
