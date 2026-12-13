@@ -28,10 +28,8 @@
   <nav class="header-nav" aria-label="Main menu">
     <a href="/">Shop</a>
     <% if (user) { %>
-      <a href="/account">My account</a>
       <a href="/orders">My Orders</a>
       <a href="/support">Support</a>
-      <a href="/notifications">Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
         <a href="/dashboard">Dashboard</a>
         <a href="/admin/orders">Orders</a>
