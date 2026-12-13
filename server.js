@@ -1636,6 +1636,47 @@ app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req,
   res.redirect(`/support/${ticket.id}`);
 });
 
+
+// Typing indicator: in-memory heartbeats per ticket (no DB needed).
+// A client posts while typing; others poll and see who is typing.
+const typingState = new Map(); // ticketId -> Map(userId -> {name, role, expires})
+async function loadTicketForUser(req, res) {
+  const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
+  const ticket = rows[0];
+  if (!ticket) { res.status(404).json({ error: 'Ticket not found.' }); return null; }
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (ticket.user_id !== res.locals.user.id && !isStaff) {
+    res.status(403).json({ error: 'Not your ticket.' });
+    return null;
+  }
+  return ticket;
+}
+app.post('/support/:id/typing', requireLogin, async (req, res) => {
+  const ticket = await loadTicketForUser(req, res);
+  if (!ticket) return;
+  if (!typingState.has(ticket.id)) typingState.set(ticket.id, new Map());
+  typingState.get(ticket.id).set(res.locals.user.id, {
+    name: res.locals.user.first_name || res.locals.user.name,
+    role: res.locals.user.role,
+    expires: Date.now() + 4000,
+  });
+  res.json({ ok: true });
+});
+app.get('/support/:id/typing', requireLogin, async (req, res) => {
+  const ticket = await loadTicketForUser(req, res);
+  if (!ticket) return;
+  const now = Date.now();
+  const typers = [];
+  const perTicket = typingState.get(ticket.id);
+  if (perTicket) {
+    for (const [userId, info] of perTicket) {
+      if (info.expires < now) { perTicket.delete(userId); continue; }
+      if (userId !== res.locals.user.id) typers.push({ name: info.name, role: info.role });
+    }
+  }
+  res.json({ typing: typers });
+});
+
 app.post('/support/:id/assign', requireStaff, async (req, res) => {
   const assigneeId = parseInt(req.body.assignee_id, 10) || null;
   await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [assigneeId, req.params.id]);
