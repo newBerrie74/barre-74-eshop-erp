@@ -37,5 +37,25 @@
   });
 })();
 </script>
+<script>
+// Attachment paperclip: tap the icon to pick photos/files; show chosen names.
+document.querySelectorAll('.attach-row').forEach(function (row) {
+  var btn = row.querySelector('.attach-btn');
+  var input = row.querySelector('.attach-input');
+  var names = row.querySelector('.attach-names');
+  if (!btn || !input) return;
+  btn.addEventListener('click', function () { input.click(); });
+  input.addEventListener('change', function () {
+    if (!input.files.length) {
+      names.textContent = 'Add photo or file (up to 5, 10MB each)';
+      btn.classList.remove('has-files');
+      return;
+    }
+    var list = Array.prototype.map.call(input.files, function (f) { return f.name; });
+    names.textContent = list.length + ' attached: ' + list.join(', ');
+    btn.classList.add('has-files');
+  });
+});
+</script>
 </body>
 </html>
