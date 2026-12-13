@@ -503,3 +503,11 @@ input[type="file"] { font-size: 0.92rem; }
 @keyframes typing-dots {
   0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; }
 }
+
+/* Header nav links (hamburger removed; items shown on the header) */
+.header-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.9rem; }
+.header-nav a { text-decoration: none; color: var(--text); font-weight: 550; padding: 0.45rem 0.15rem; white-space: nowrap; }
+.header-nav a:hover { color: var(--accent); }
+@media (max-width: 760px) {
+  .header-nav { order: 3; width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 0.25rem; }
+}
