@@ -541,3 +541,9 @@ input[type="file"] { font-size: 0.92rem; }
   .header-nav a { min-height: 48px; display: flex; align-items: center; border-bottom: 1px solid var(--hairline); border-radius: 0; }
   .header-nav a:last-child { border-bottom: none; }
 }
+
+/* Items that live only inside the mobile hamburger list */
+.header-nav a.mobile-only { display: none; }
+@media (max-width: 760px) {
+  .header-nav a.mobile-only { display: flex; }
+}
