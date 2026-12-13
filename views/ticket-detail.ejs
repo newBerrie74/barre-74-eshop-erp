@@ -44,6 +44,7 @@
   <% }) %>
 </div>
 
+<p class="typing-indicator" id="typingIndicator" hidden></p>
 <form method="POST" action="/support/<%= ticket.id %>/reply" class="form support-form" enctype="multipart/form-data">
   <label>Reply <textarea name="body" rows="3"></textarea></label>
   <div class="attach-row">
@@ -71,4 +72,38 @@ document.getElementById('draft-btn').addEventListener('click', async function ()
 </script>
 <% } %>
 <p><a href="/support">Back to tickets</a></p>
+<script>
+// Typing indicator: heartbeat while typing, poll for the other side.
+(function () {
+  var ticketId = <%= ticket.id %>;
+  var box = document.querySelector('textarea[name="body"]');
+  var indicator = document.getElementById('typingIndicator');
+  var lastSent = 0;
+  if (box) {
+    box.addEventListener('input', function () {
+      var now = Date.now();
+      if (now - lastSent < 2000) return;
+      lastSent = now;
+      fetch('/support/' + ticketId + '/typing', { method: 'POST' }).catch(function () {});
+    });
+  }
+  function roleLabel(role) {
+    return role === 'admin' ? 'admin' : role === 'agent' ? 'agent' : 'customer';
+  }
+  function poll() {
+    fetch('/support/' + ticketId + '/typing')
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        var typing = (data && data.typing) || [];
+        if (!typing.length) { indicator.hidden = true; indicator.textContent = ''; return; }
+        var names = typing.map(function (t) { return t.name + ' (' + roleLabel(t.role) + ')'; });
+        indicator.textContent = names.join(', ') + (typing.length > 1 ? ' are typing' : ' is typing');
+        indicator.hidden = false;
+      })
+      .catch(function () {});
+  }
+  poll();
+  setInterval(poll, 2500);
+})();
+</script>
 <%- include('partials/footer') %>
