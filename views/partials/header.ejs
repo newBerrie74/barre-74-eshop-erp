@@ -51,7 +51,7 @@
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
-    <a class="cart-link" href="/cart">&#128722; Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
+    <% if (user) { %><a class="cart-link" href="/cart">&#128722; Cart<% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a><% } %>
     <% if (user) { %>
       <a class="account-link" href="/account" title="My account">
         <% if (user.avatar_url) { %><img class="avatar" src="<%= user.avatar_url %>" alt=""><% } else { %><span class="avatar avatar-initial"><%= (user.first_name || user.name || '?').charAt(0).toUpperCase() %></span><% } %>
