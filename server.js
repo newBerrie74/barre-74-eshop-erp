@@ -30,6 +30,33 @@ const CATEGORIES = [
 function validCategory(value) {
   return CATEGORIES.includes(value) ? value : '';
 }
+// Subcategory tree from Kyle's handwritten list (2026-12-13).
+const CATEGORY_TREE = {
+  'Fashion': {
+    'Men': ['Shoes and Sneakers', 'Belts', 'Tops', 'Pants', 'Inners'],
+    'Women': ['Bags', 'Slippers', 'Full Shoes', 'Bonnets', 'Underwears', 'PJs'],
+  },
+  'Jewelries': {
+    'Women': ['Watches', 'Ear Rings', 'Necklace', 'Anklets', 'Promise Rings', 'Wedding Rings'],
+    'Men': ['Watches', 'Necklace', 'Wedding Rings'],
+  },
+  'Home Appliances': {
+    '': ['Deep Freezers', 'Refrigerators', 'Microwave', 'Home Theatre', 'Air Conditioners',
+         'Ceiling and Standing Fans', 'Washing Machines and Dryers', 'Vacuums', 'Blenders & Mixers'],
+  },
+};
+// All valid subcategory paths for a category, e.g. "Men > Belts" or "Microwave".
+function subcategoryPaths(category) {
+  const groups = CATEGORY_TREE[category] || {};
+  const paths = [];
+  for (const [group, items] of Object.entries(groups)) {
+    for (const item of items) paths.push(group ? `${group} > ${item}` : item);
+  }
+  return paths;
+}
+function validSubcategory(category, value) {
+  return subcategoryPaths(category).includes(value) ? value : '';
+}
 const PORT = process.env.PORT || 3000;
 
 app.set('view engine', 'ejs');
@@ -268,6 +295,7 @@ app.use(async (req, res, next) => {
     accent_color: '#6d28d9', announcement: '', default_mode: 'auto',
   }));
   res.locals.categories = CATEGORIES;
+  res.locals.categoryTree = CATEGORY_TREE;
   res.locals.user = null;
   if (req.session.userId) {
     const { rows } = await pool.query(
@@ -938,6 +966,7 @@ app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, re
 app.get('/', async (req, res) => {
   const q = (req.query.q || '').trim();
   const category = validCategory(req.query.category || '');
+  const subcategory = validSubcategory(category, req.query.subcategory || '');
   const conditions = [];
   const params = [];
   if (q) {
@@ -948,12 +977,16 @@ app.get('/', async (req, res) => {
     params.push(category);
     conditions.push(`category = $${params.length}`);
   }
+  if (subcategory) {
+    params.push(subcategory);
+    conditions.push(`subcategory = $${params.length}`);
+  }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { rows: products } = await pool.query(
     `SELECT * FROM products ${where} ORDER BY created_at DESC`, params
   );
   const cart = await cartDetail(req);
-  res.render('shop', { products, cart, error: req.query.error || null, q, category });
+  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory });
 });
 
 // Product detail page: big photo, description, stock and quantity picker.
@@ -1341,8 +1374,8 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
     );
   }
   const { rows } = await pool.query(
-    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category)]
+    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category, subcategory) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory)]
   );
   const productId = rows[0].id;
   for (let i = 0; i < extras.urls.length; i++) {
@@ -1379,8 +1412,8 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   }
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
-    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7 WHERE id=$8',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), req.params.id]
+    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8 WHERE id=$9',
+    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
