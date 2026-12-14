@@ -11,6 +11,7 @@ const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
 });
+pool.on('error', (err) => console.error('Database pool error:', err.message));
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -70,8 +71,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS date_of_birth DATE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
-ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
-ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT NOT NULL DEFAULT '';
 UPDATE users SET
   first_name = split_part(name, ' ', 1),
   last_name = CASE WHEN position(' ' IN name) > 0
@@ -93,6 +92,8 @@ CREATE TABLE IF NOT EXISTS products (
   image_url TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT NOT NULL DEFAULT '';
 
 -- Extra product photos (gallery): the cover photo stays in
 -- products.image_url; every extra photo is one row here. Customers can
@@ -190,6 +191,11 @@ CREATE TABLE IF NOT EXISTS session (
   PRIMARY KEY (sid)
 );
 CREATE INDEX IF NOT EXISTS IDX_session_expire ON session(expire);
+CREATE INDEX IF NOT EXISTS orders_user_id_idx ON orders(user_id);
+CREATE INDEX IF NOT EXISTS orders_paystack_reference_idx ON orders(paystack_reference);
+CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS tickets_user_id_idx ON tickets(user_id);
+CREATE INDEX IF NOT EXISTS product_images_product_id_idx ON product_images(product_id);
 `;
 
 const DEFAULT_SETTINGS = {
