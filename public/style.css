@@ -51,3 +51,7 @@
 a.trust-link { text-decoration: none; color: var(--text); display: block; transition: transform 0.15s ease, border-color 0.15s ease; }
 a.trust-link:hover { transform: translateY(-2px); border-color: var(--accent); }
 a.trust-link strong { color: var(--accent); }
+
+/* Site logo (Concept 9, dark green + gold) */
+.logo-link { display: inline-flex; align-items: center; }
+.site-logo { height: 44px; width: 44px; object-fit: contain; display: block; }
