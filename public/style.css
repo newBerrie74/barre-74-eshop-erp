@@ -40,3 +40,9 @@
   border-radius: 999px; transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
 }
 .all-products-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); transform: translateY(-1px); }
+
+/* All products dropdown on the header, with the listed category items */
+.all-products-menu { position: relative; }
+.header-category-list { display: none; top: calc(100% + .4rem); }
+.all-products-menu:hover .header-category-list,
+.all-products-menu:focus-within .header-category-list { display: block; animation: menu-in 0.15s ease; }
