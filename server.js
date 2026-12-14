@@ -34,7 +34,7 @@ function validCategory(value) {
 const CATEGORY_TREE = {
   'Fashion': {
     'Men': ['Shoes and Sneakers', 'Belts', 'Tops', 'Pants', 'Inners'],
-    'Women': ['Bags', 'Slippers', 'Full Shoes', 'Bonnets', 'Underwears', 'PJs'],
+    'Women': ['Bags', 'Slippers', 'Full Shoes', 'Bonnets', 'Underwear', 'PJs'],
   },
   'Jewelries': {
     'Women': ['Watches', 'Ear Rings', 'Necklace', 'Anklets', 'Promise Rings', 'Wedding Rings'],
