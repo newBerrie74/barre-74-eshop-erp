@@ -1123,7 +1123,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
     }
     const { rows: orderRows } = await client.query(
       'INSERT INTO orders (user_id, customer_name, status, total_cents) VALUES ($1, $2, $3, $4) RETURNING id',
-      [res.locals.user.id, res.locals.user.name, 'pending', total]
+      [res.locals.user.id, res.locals.user.name, 'accepted', total] // auto-accepted on checkout
     );
     const orderId = orderRows[0].id;
     for (const line of cart.lines) {
@@ -1135,6 +1135,15 @@ app.post('/checkout', requireLogin, async (req, res) => {
     }
     await client.query('COMMIT');
     req.session.cart = [];
+    // Orders are auto-accepted: tell the customer, and alert staff.
+    notifyUsers(req, [res.locals.user.id],
+      `Order #${orderId} accepted`,
+      `Your order #${orderId} has been accepted. Total: ${money(total, res.locals.settings.currency || 'GHS')}. Pay online with MoMo/card or on delivery.`,
+      `/orders/${orderId}`);
+    staffIds(res.locals.user.id).then((ids) => notifyUsers(req, ids,
+      `New order #${orderId} (auto-accepted)`,
+      `${res.locals.user.name} placed order #${orderId}. Total: ${money(total, res.locals.settings.currency || 'GHS')}.`,
+      '/admin/orders')).catch(() => {});
     res.redirect(`/orders/${orderId}?placed=1`);
   } catch (e) {
     await client.query('ROLLBACK');
