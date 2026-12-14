@@ -36,6 +36,10 @@ const CATEGORY_TREE = {
     '': ['TVs', 'Phones', 'Laptops', 'Tablets', 'Headphones & Earbuds', 'Speakers',
          'Smart Watches', 'Chargers & Cables', 'Cameras', 'Gaming'],
   },
+  'Kitchen & Cookware': {
+    '': ['Pots & Pans', 'Frying Pans', 'Pressure Cookers', 'Rice Cookers', 'Air Fryers',
+         'Kettles', 'Plates & Bowls', 'Cutlery', 'Cooking Utensils', 'Food Storage'],
+  },
   'Fashion': {
     'Men': ['Shoes and Sneakers', 'Belts', 'Tops', 'Pants', 'Inners'],
     'Women': ['Bags', 'Slippers', 'Full Shoes', 'Bonnets', 'Underwear', 'PJs'],
