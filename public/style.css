@@ -46,3 +46,8 @@
 .header-category-list { display: none; top: calc(100% + .4rem); }
 .all-products-menu:hover .header-category-list,
 .all-products-menu:focus-within .header-category-list { display: block; animation: menu-in 0.15s ease; }
+
+/* Clickable trust card (WhatsApp pre-order / wholesale) */
+a.trust-link { text-decoration: none; color: var(--text); display: block; transition: transform 0.15s ease, border-color 0.15s ease; }
+a.trust-link:hover { transform: translateY(-2px); border-color: var(--accent); }
+a.trust-link strong { color: var(--accent); }
