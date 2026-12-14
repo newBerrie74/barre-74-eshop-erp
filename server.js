@@ -71,6 +71,40 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1); // Render terminates TLS in front of the app
 app.use(express.urlencoded({ extended: true }));
+// Express 4 does not forward rejected promises from async handlers to the
+// error middleware, and Node crashes on unhandled rejections — wrap every
+// route handler so a bad ID or DB hiccup returns 500 instead of killing
+// the shop.
+for (const method of ['get', 'post']) {
+  const original = app[method].bind(app);
+  app[method] = (path, ...handlers) => original(path, ...handlers.map((h) =>
+    h.length >= 4 ? h : (req, res, next) => Promise.resolve(h(req, res, next)).catch(next)));
+}
+// Numeric route IDs only; anything else is a clean 404, not a pg error.
+for (const param of ['id', 'imageId']) {
+  app.param(param, (req, res, next, value) => {
+    if (!/^\d+$/.test(String(value))) return res.status(404).send('Not found.');
+    req.params[param] = parseInt(value, 10);
+    next();
+  });
+}
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'SAMEORIGIN');
+  res.set('Referrer-Policy', 'same-origin');
+  next();
+});
+// Simple in-memory rate limit for auth endpoints (per IP).
+const authAttempts = new Map();
+function authRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const hits = (authAttempts.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+  if (hits.length >= 30) return res.status(429).send('Too many attempts. Please wait a few minutes and try again.');
+  hits.push(now);
+  authAttempts.set(key, hits);
+  next();
+}
 
 // Paystack webhook: registered BEFORE express.json() so the raw body is
 // available for HMAC signature verification. It answers 200 for events it
@@ -93,12 +127,12 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
     );
     const order = rows[0];
     // Only mark paid on a verified success with the exact order amount.
-    if (order && order.payment_status !== 'paid' &&
+    if (order && ['unpaid', 'failed'].includes(order.payment_status) &&
         event.data.status === 'success' &&
         event.data.currency === 'GHS' &&
         event.data.amount === order.total_cents) {
       await pool.query(
-        "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1",
+        "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
         [order.id]
       );
     }
@@ -421,8 +455,15 @@ function validDob(value) {
 }
 // Start a logged-in session and queue the time-of-day greeting.
 function loginUser(req, user) {
-  req.session.userId = user.id;
-  req.session.greet = firstNameOf(user);
+  const cart = req.session.cart;
+  return new Promise((resolve) => {
+    req.session.regenerate(() => {
+      req.session.userId = user.id;
+      req.session.greet = firstNameOf(user);
+      if (cart) req.session.cart = cart;
+      req.session.save(() => resolve());
+    });
+  });
 }
 
 async function findUserByIdentifier(identifier) {
@@ -518,7 +559,7 @@ function channelToVerify(email, phone) {
 }
 
 app.get('/register', (req, res) => res.render('register', { error: null, values: {} }));
-app.post('/register', async (req, res) => {
+app.post('/register', authRateLimit, async (req, res) => {
   const firstName = String(req.body.first_name || '').trim();
   const middleName = String(req.body.middle_name || '').trim();
   const lastName = String(req.body.last_name || '').trim();
@@ -579,7 +620,7 @@ app.post('/register', async (req, res) => {
         notice: issued.ok ? notice : null,
       });
     }
-    loginUser(req, { id: rows[0].id, first_name: firstName });
+    await loginUser(req, { id: rows[0].id, first_name: firstName });
     res.redirect(role === 'admin' ? '/dashboard' : '/');
   } catch (e) {
     if (e.code === '23505') {
@@ -595,7 +636,7 @@ app.get('/verify', (req, res) => {
   res.render('verify', { identifier, purpose, error: null, notice: null });
 });
 
-app.post('/verify', async (req, res) => {
+app.post('/verify', authRateLimit, async (req, res) => {
   const identifier = looksLikeEmail(req.body.identifier)
     ? normalizeEmail(req.body.identifier)
     : normalizePhone(req.body.identifier);
@@ -625,7 +666,7 @@ app.post('/verify', async (req, res) => {
   } else {
     await pool.query('UPDATE users SET phone_verified = TRUE WHERE id = $1', [user.id]);
   }
-  loginUser(req, user);
+  await loginUser(req, user);
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
@@ -663,7 +704,7 @@ app.get('/login', (req, res) =>
     codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
   })
 );
-app.post('/login', async (req, res) => {
+app.post('/login', authRateLimit, async (req, res) => {
   const identifier = String(req.body.identifier || req.body.email || '').trim();
   const password = String(req.body.password || '');
   const fail = (error) =>
@@ -679,10 +720,13 @@ app.post('/login', async (req, res) => {
   if (user.status === 'paused') {
     return fail('This account is paused. Contact the shop to reactivate it.');
   }
-  // Account exists but never confirmed its code: send a fresh one.
-  const channel = looksLikeEmail(identifier) ? user.email : user.phone;
-  const verified = looksLikeEmail(identifier) ? user.email_verified : user.phone_verified;
-  const providerReady = looksLikeEmail(identifier)
+  // Account exists but never confirmed its code: send a fresh one. The
+  // gate is the channel that was meant to be verified (email when email
+  // codes are configured), no matter which identifier was used to log in —
+  // otherwise phone login bypasses email verification entirely.
+  const channel = (user.email && notify.emailConfigured()) ? user.email : user.phone;
+  const verified = channel === user.email ? user.email_verified : user.phone_verified;
+  const providerReady = channel === user.email
     ? notify.emailConfigured()
     : notify.smsConfigured();
   if (channel && !verified && providerReady) {
@@ -696,13 +740,13 @@ app.post('/login', async (req, res) => {
         : null,
     });
   }
-  loginUser(req, user);
+  await loginUser(req, user);
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
 // Log in with a confirmation code instead of a password.
 app.get('/login/code', (req, res) => res.render('login-code', { error: null }));
-app.post('/login/code', async (req, res) => {
+app.post('/login/code', authRateLimit, async (req, res) => {
   const raw = String(req.body.identifier || '').trim();
   const identifier = looksLikeEmail(raw) ? normalizeEmail(raw) : normalizePhone(raw);
   if (!identifier) return res.render('login-code', { error: 'Enter your email or phone number.' });
@@ -731,7 +775,7 @@ app.post('/login/code', async (req, res) => {
 app.get('/forgot-password', (req, res) =>
   res.render('forgot-password', { error: null, notice: null, pendingReset: req.session.pendingReset || null })
 );
-app.post('/forgot-password', async (req, res) => {
+app.post('/forgot-password', authRateLimit, async (req, res) => {
   const raw = String(req.body.identifier || '').trim();
   const identifier = looksLikeEmail(raw) ? normalizeEmail(raw) : normalizePhone(raw);
   const render = (error, notice) => res.render('forgot-password', {
@@ -776,7 +820,7 @@ app.post('/reset-password', async (req, res) => {
   ]);
   delete req.session.pendingReset;
   if (user.status === 'paused') return res.redirect('/login?paused=1');
-  loginUser(req, user);
+  await loginUser(req, user);
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
@@ -972,13 +1016,13 @@ app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, re
 
 // ---- shop ----------------------------------------------------------------
 app.get('/', async (req, res) => {
-  const q = (req.query.q || '').trim();
+  const q = (typeof req.query.q === 'string' ? req.query.q : '').trim();
   const category = validCategory(req.query.category || '');
   const subcategory = validSubcategory(category, req.query.subcategory || '');
   const conditions = [];
   const params = [];
   if (q) {
-    params.push(`%${q}%`);
+    params.push(`%${q.replace(/[%_\\]/g, '\\$&')}%`);
     conditions.push(`(name ILIKE $${params.length} OR description ILIKE $${params.length})`);
   }
   if (category) {
@@ -1012,6 +1056,7 @@ app.get('/products/:id', async (req, res) => {
 
 app.post('/cart/add', async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
+  if (!Number.isInteger(productId)) return res.redirect('/');
   const qty = Math.max(1, parseInt(req.body.qty, 10) || 1);
   const { rows } = await pool.query('SELECT id, stock FROM products WHERE id = $1', [productId]);
   if (!rows.length) return res.redirect('/');
@@ -1122,7 +1167,7 @@ app.get('/orders/:id', requireLogin, async (req, res) => {
     placed: req.query.placed === '1',
     paid: req.query.paid === '1',
     paymentFailed: req.query.payment === 'failed',
-    paymentError: req.query.payment_error ? decodeURIComponent(req.query.payment_error) : null,
+    paymentError: typeof req.query.payment_error === 'string' ? req.query.payment_error : null,
   });
 });
 
@@ -1156,7 +1201,7 @@ app.post('/orders/:id/pay', requireLogin, async (req, res) => {
   if (!paystack.isConfigured()) {
     return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Payments are not set up yet. The shop owner needs to add the Paystack secret key (see README).'));
   }
-  const reference = `barre74-${order.id}-${Date.now()}`;
+  const reference = order.paystack_reference || `barre74-${order.id}-${Date.now()}`;
   const callbackUrl = `${req.protocol}://${req.get('host')}/payment/callback`;
   await pool.query('UPDATE orders SET paystack_reference = $1 WHERE id = $2', [reference, order.id]);
   const init = await paystack.initializeTransaction({
@@ -1185,12 +1230,12 @@ app.get('/payment/callback', requireLogin, async (req, res) => {
   const verification = await paystack.verifyTransaction(reference);
   if (paystack.isVerifiedPaid(verification, order)) {
     await pool.query(
-      "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1",
+      "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
       [order.id]
     );
     return res.redirect(`/orders/${order.id}?paid=1`);
   }
-  await pool.query("UPDATE orders SET payment_status = 'failed' WHERE id = $1", [order.id]);
+  await pool.query("UPDATE orders SET payment_status = 'failed' WHERE id = $1 AND payment_status = 'unpaid'", [order.id]);
   const reason = verification.ok
     ? 'Paystack did not confirm this payment as successful.'
     : `Could not verify the payment: ${verification.error}`;
@@ -1244,6 +1289,11 @@ app.post('/admin/orders/:id/status', requireStaff, async (req, res) => {
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
     if (!order) throw new Error('Order not found.');
+    // Cancelled and completed orders are final: resurrecting one would
+    // corrupt stock (returned on cancel, consumed on complete).
+    if (['cancelled', 'completed'].includes(order.status) && status !== order.status) {
+      throw new Error('That order is final and cannot change status.');
+    }
     // Cancelling returns stock to inventory (only if the goods never left:
     // a completed order's stock is not returned).
     if (status === 'cancelled' && ['pending', 'accepted'].includes(order.status)) {
@@ -1277,6 +1327,9 @@ app.post('/admin/orders/:id/edit', requireStaff, async (req, res) => {
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
     if (!order) throw new Error('Order not found.');
+    if (order.payment_status === 'paid' || ['cancelled', 'completed'].includes(order.status)) {
+      throw new Error('Paid, cancelled, or completed orders cannot be edited. Refund or cancel from the orders list instead.');
+    }
     const { rows: items } = await client.query('SELECT * FROM order_items WHERE order_id = $1 FOR UPDATE', [order.id]);
     let total = 0;
     for (const item of items) {
@@ -1296,7 +1349,7 @@ app.post('/admin/orders/:id/edit', requireStaff, async (req, res) => {
         total += item.price_cents * qty;
       }
     }
-    const status = ['pending', 'accepted', 'completed', 'cancelled'].includes(req.body.status) ? req.body.status : order.status;
+    const status = ['pending', 'accepted'].includes(req.body.status) ? req.body.status : order.status;
     await client.query(
       'UPDATE orders SET customer_name = $1, status = $2, total_cents = $3 WHERE id = $4',
       [req.body.customer_name || order.customer_name, status, total, order.id]
@@ -1314,12 +1367,13 @@ app.post('/admin/orders/:id/edit', requireStaff, async (req, res) => {
 });
 
 // Delete an order: returns stock when the order was pending or accepted.
-app.post('/admin/orders/:id/delete', requireStaff, async (req, res) => {
+app.post('/admin/orders/:id/delete', requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
+    if (order && order.payment_status === 'paid') throw new Error('Paid orders cannot be deleted; refund first.');
     if (order && ['pending', 'accepted'].includes(order.status)) {
       const { rows: items } = await client.query('SELECT product_id, qty FROM order_items WHERE order_id = $1', [order.id]);
       for (const item of items) {
@@ -1345,11 +1399,19 @@ app.post('/admin/orders/:id/refund', requireAdmin, async (req, res) => {
   if (order.payment_status !== 'paid' || !order.paystack_reference) {
     return res.redirect('/admin/orders?notice=' + encodeURIComponent('Only paid Paystack orders can be refunded.'));
   }
-  const result = await paystack.refundTransaction(order.paystack_reference, order.total_cents);
-  if (!result.ok) {
-    return res.redirect('/admin/orders?notice=' + encodeURIComponent('Refund failed: ' + result.error));
+  // Claim the refund atomically so a double-click cannot refund twice.
+  const claim = await pool.query(
+    "UPDATE orders SET payment_status = 'refunded' WHERE id = $1 AND payment_status = 'paid'",
+    [order.id]
+  );
+  if (!claim.rowCount) {
+    return res.redirect('/admin/orders?notice=' + encodeURIComponent('That order is no longer marked paid, so no refund was sent.'));
   }
-  await pool.query("UPDATE orders SET payment_status = 'refunded' WHERE id = $1", [order.id]);
+  const result = await paystack.refundTransaction(order.paystack_reference, order.total_cents);
+  if (!result.ok || result.status === 'failed') {
+    await pool.query("UPDATE orders SET payment_status = 'paid' WHERE id = $1 AND payment_status = 'refunded'", [order.id]);
+    return res.redirect('/admin/orders?notice=' + encodeURIComponent('Refund failed: ' + (result.error || 'Paystack reported the refund as failed.')));
+  }
   res.redirect('/admin/orders?notice=' + encodeURIComponent(`Refund sent for order #${order.id} (Paystack status: ${result.status}).`));
 });
 
@@ -1361,7 +1423,9 @@ app.get('/admin/inventory', requireAdmin, async (req, res) => {
 });
 
 app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) => {
-  const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  const { description, price, stock, low_stock_threshold, image_url } = req.body;
+  const name = typeof req.body.name === 'string' ? req.body.name : '';
+  if (!name.trim()) return res.status(400).send('Product name is required. <a href="/admin/inventory">Back</a>');
   const files = (req.files && req.files.image_file) || [];
   const extraFiles = (req.files && req.files.image_files) || [];
   let finalImage = image_url || '';
@@ -1383,7 +1447,7 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
   }
   const { rows } = await pool.query(
     'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category, subcategory) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory)]
+    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory)]
   );
   const productId = rows[0].id;
   for (let i = 0; i < extras.urls.length; i++) {
@@ -1421,7 +1485,7 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8 WHERE id=$9',
-    [name.trim(), description || '', Math.round(parseFloat(price || 0) * 100), parseInt(stock || 0, 10), parseInt(low_stock_threshold || 5, 10), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), req.params.id]
+    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
@@ -1462,7 +1526,7 @@ app.post('/admin/inventory/:id/delete', requireAdmin, async (req, res) => {
 
 // One-tap restock: adds a set amount (default +10) to stock.
 app.post('/admin/inventory/:id/restock', requireAdmin, async (req, res) => {
-  const amount = Math.max(1, parseInt(req.body.amount, 10) || 10);
+  const amount = Math.max(1, Math.min(100000, parseInt(req.body.amount, 10) || 10));
   await pool.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [amount, req.params.id]);
   res.redirect('/admin/inventory');
 });
@@ -1601,8 +1665,9 @@ app.get('/support', requireLogin, async (req, res) => {
 });
 
 app.post('/support/new', requireLogin, handleAttachmentUpload, async (req, res) => {
-  const { subject, message } = req.body;
-  if (!subject || !message) return res.redirect('/support');
+  const subject = typeof req.body.subject === 'string' ? req.body.subject : '';
+  const message = typeof req.body.message === 'string' ? req.body.message : '';
+  if (!subject.trim() || (!message.trim() && !(req.files && req.files.length))) return res.redirect('/support');
   const { rows } = await pool.query(
     'INSERT INTO tickets (user_id, subject, status) VALUES ($1, $2, $3) RETURNING id',
     [res.locals.user.id, subject.trim(), 'open']
@@ -1736,7 +1801,12 @@ app.get('/support/:id/typing', requireLogin, async (req, res) => {
 });
 
 app.post('/support/:id/assign', requireStaff, async (req, res) => {
-  const assigneeId = parseInt(req.body.assignee_id, 10) || null;
+  let assigneeId = parseInt(req.body.assignee_id, 10) || null;
+  if (assigneeId) {
+    const { rows: staff } = await pool.query(
+      "SELECT id FROM users WHERE id = $1 AND role IN ('admin', 'agent') AND status = 'active'", [assigneeId]);
+    if (!staff.length) assigneeId = null;
+  }
   await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [assigneeId, req.params.id]);
   if (assigneeId && assigneeId !== res.locals.user.id) {
     const { rows } = await pool.query('SELECT subject FROM tickets WHERE id = $1', [req.params.id]);
