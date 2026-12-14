@@ -57,19 +57,7 @@ a.trust-link strong { color: var(--accent); }
 .site-logo { height: 44px; width: 44px; object-fit: contain; display: block; }
 
 
-/* Header in logo colours: dark green bar, gold accents, shop name by logo */
-.topbar {
-  background: #0a4d2e !important;
-  border-bottom: 2px solid #d4af37 !important;
-  color: #f7efdb !important;
-}
-.topbar a, .topbar button, .topbar .linklike { color: #f7efdb !important; }
-.topbar a:hover, .topbar button:hover { color: #d4af37 !important; }
+/* Shop name beside the logo */
 .logo-link { gap: .55rem; text-decoration: none; }
-.logo-text { font-weight: 800; letter-spacing: .04em; font-size: 1.05rem; color: #d4af37 !important; white-space: nowrap; }
-.site-logo { background: #f7efdb; border-radius: 10px; padding: 2px; }
-.topbar .menu-panel { color: var(--text); }
-.topbar .menu-panel a { color: var(--text) !important; }
-.topbar .menu-panel a:hover { color: var(--accent) !important; }
-.topbar .all-products-btn:hover { background: rgba(212,175,55,.18); color: #d4af37 !important; }
+.logo-text { font-weight: 800; letter-spacing: .04em; font-size: 1.05rem; color: var(--accent); white-space: nowrap; }
 @media (max-width: 640px) { .logo-text { font-size: .92rem; } .site-logo { height: 38px; width: 38px; } }
