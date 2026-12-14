@@ -1,5 +1,5 @@
 <%- include('partials/header') %>
-<% if (placed) { %><p class="alert ok">Thanks — your order was placed. We'll review it shortly.</p><% } %>
+<% if (placed) { %><p class="alert ok">Thanks — your order has been accepted automatically. Pay online with MoMo/card or on delivery.</p><% } %>
 <% if (typeof paid !== 'undefined' && paid) { %><p class="alert ok">Payment confirmed — thank you! This order is paid.</p><% } %>
 <% if (typeof paymentFailed !== 'undefined' && paymentFailed) { %><p class="alert">That payment did not go through. Your order is still unpaid — you can try again below.</p><% } %>
 <% if (typeof paymentError !== 'undefined' && paymentError) { %><p class="alert"><%= paymentError %></p><% } %>
