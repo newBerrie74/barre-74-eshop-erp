@@ -55,3 +55,18 @@ a.trust-link strong { color: var(--accent); }
 /* Site logo (Concept 9, dark green + gold) */
 .logo-link { display: inline-flex; align-items: center; }
 .site-logo { height: 44px; width: 44px; object-fit: contain; display: block; }
+
+/* Brand colours from the logo: dark green + gold */
+:root {
+  --accent: #b8860b !important;
+  --brand-green: #0a4d2e;
+  --brand-gold: #d4af37;
+}
+html[data-theme="dark"] { --accent: #d4af37 !important; }
+.announcement { background: var(--brand-green) !important; color: #f7efdb !important; }
+.hero { background: var(--brand-green) !important; }
+.hero h1, .hero p { color: #f7efdb !important; }
+.hero .btn, .hero a.btn { background: var(--brand-gold) !important; color: #0a2e1c !important; border-color: var(--brand-gold) !important; }
+footer, .site-footer { background: var(--brand-green) !important; color: #e9e2cf !important; }
+footer a, .site-footer a { color: var(--brand-gold) !important; }
+.greet-banner { background: var(--brand-green) !important; color: #f7efdb !important; }
