@@ -32,3 +32,11 @@
   .category-list > li.has-sub:hover .sub-panel,
   .category-list > li.has-sub:focus-within .sub-panel { display: block; }
 }
+
+/* All products: the only item listed directly on the header */
+.all-products-btn {
+  font-weight: 700; color: var(--text); text-decoration: none;
+  padding: 0.5rem 0.9rem; min-height: 44px; display: inline-flex; align-items: center;
+  border-radius: 999px; transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.all-products-btn:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); transform: translateY(-1px); }
