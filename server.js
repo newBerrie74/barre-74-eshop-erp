@@ -32,6 +32,10 @@ function validCategory(value) {
 }
 // Subcategory tree from Kyle's handwritten list (2026-12-13).
 const CATEGORY_TREE = {
+  'Electronics': {
+    '': ['TVs', 'Phones', 'Laptops', 'Tablets', 'Headphones & Earbuds', 'Speakers',
+         'Smart Watches', 'Chargers & Cables', 'Cameras', 'Gaming'],
+  },
   'Fashion': {
     'Men': ['Shoes and Sneakers', 'Belts', 'Tops', 'Pants', 'Inners'],
     'Women': ['Bags', 'Slippers', 'Full Shoes', 'Bonnets', 'Underwear', 'PJs'],
