@@ -32,12 +32,12 @@
           <% if (u.id !== user.id) { %>
             <div class="row">
               <form method="POST" action="/admin/users/<%= u.id %>/status" class="inline"
-                    onsubmit="return confirm('<%= u.status === 'paused' ? 'Reactivate' : 'Pause' %> the account for <%= u.name %>?');">
+                    data-confirm="<%= u.status === 'paused' ? 'Reactivate' : 'Pause' %> the account for <%= u.name %>?" onsubmit="return confirm(this.dataset.confirm);">
                 <input type="hidden" name="status" value="<%= u.status === 'paused' ? 'active' : 'paused' %>">
                 <button class="btn small secondary" type="submit"><%= u.status === 'paused' ? 'Reactivate' : 'Pause' %></button>
               </form>
               <form method="POST" action="/admin/users/<%= u.id %>/delete" class="inline"
-                    onsubmit="return confirm('Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone.');">
+                    data-confirm="Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone." onsubmit="return confirm(this.dataset.confirm);">
                 <button class="btn small danger" type="submit">Delete</button>
               </form>
             </div>
