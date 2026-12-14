@@ -21,11 +21,23 @@
 
 <div class="section-title" id="products">
   <details class="category-menu">
-    <summary><h2><%= category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'All products') %></h2><span class="category-caret" aria-hidden="true">&#9662;</span></summary>
+    <summary><h2><%= subcategory ? subcategory.split(' > ').pop() : (category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'All products')) %></h2><span class="category-caret" aria-hidden="true">&#9662;</span></summary>
     <ul class="category-list">
       <li><a href="/#products" class="<%= !category ? 'active' : '' %>">All products</a></li>
       <% categories.forEach(function(c) { %>
-        <li><a href="/?category=<%= encodeURIComponent(c) %>#products" class="<%= category === c ? 'active' : '' %>"><%= c %></a></li>
+        <li>
+          <a href="/?category=<%= encodeURIComponent(c) %>#products" class="<%= category === c && !subcategory ? 'active' : '' %>"><%= c %></a>
+          <% if (categoryTree[c]) { %>
+            <% Object.keys(categoryTree[c]).forEach(function(group) { %>
+              <% if (group) { %><div class="subcategory-group"><%= group %></div><% } %>
+              <ul class="subcategory-list">
+                <% categoryTree[c][group].forEach(function(item) { var path = group ? group + ' > ' + item : item; %>
+                  <li><a href="/?category=<%= encodeURIComponent(c) %>&subcategory=<%= encodeURIComponent(path) %>#products" class="<%= category === c && subcategory === path ? 'active' : '' %>"><%= item %></a></li>
+                <% }) %>
+              </ul>
+            <% }) %>
+          <% } %>
+        </li>
       <% }) %>
     </ul>
   </details>
