@@ -1874,7 +1874,8 @@ app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req,
 // Typing indicator: in-memory heartbeats per ticket (no DB needed).
 // A client posts while typing; others poll and see who is typing.
 const typingState = new Map();
-const presenceState = new Map(); // ticketId -> Map(userId -> {name, role, expires}) // ticketId -> Map(userId -> {name, role, expires})
+const presenceState = new Map(); // ticketId -> Map(userId -> {name, role, expires})
+const staffPresence = new Map(); // userId -> {name, role, expires} (site-wide) // ticketId -> Map(userId -> {name, role, expires})
 async function loadTicketForUser(req, res) {
   const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
   const ticket = rows[0];
@@ -1953,6 +1954,26 @@ app.post('/support/:id/status', requireStaff, async (req, res) => {
   res.redirect(`/support/${req.params.id}`);
 });
 
+// Staff site-wide presence heartbeat (footer sends it on every page for
+// admins/agents), so Aduako can connect customers to someone online.
+app.post('/api/staff-presence', requireStaff, async (req, res) => {
+  staffPresence.set(res.locals.user.id, {
+    name: res.locals.user.first_name || res.locals.user.name,
+    role: res.locals.user.role,
+    expires: Date.now() + 45000,
+  });
+  res.json({ ok: true });
+});
+function onlineStaff() {
+  const now = Date.now();
+  const list = [];
+  for (const [id, info] of staffPresence) {
+    if (info.expires < now) { staffPresence.delete(id); continue; }
+    list.push({ id, name: info.name, role: info.role });
+  }
+  return list;
+}
+
 // Live chat presence: heartbeat while the ticket room is open; shows who
 // (customer / admin / agent) is online right now.
 app.post('/support/:id/presence', requireLogin, async (req, res) => {
@@ -2007,8 +2028,64 @@ app.post('/support/:id/draft', requireStaff, async (req, res) => {
 
 // ---- AI assistant (rule-based, no external key) ------------------------------
 app.post('/api/assistant', async (req, res) => {
+  const message = String(req.body.message || '');
+  // Human handoff: Aduako automatically connects the customer to an online
+  // admin/agent (or notifies the whole team if nobody is online).
+  if (/human|agent|admin|real person|talk to someone|speak to someone|customer service/i.test(message)) {
+    if (!res.locals.user) {
+      return res.json({ name: 'Aduako', reply: 'I can connect you to our team right away — please log in or create an account first so they can chat with you: /login' });
+    }
+    if (['admin', 'agent'].includes(res.locals.user.role)) {
+      return res.json({ name: 'Aduako', reply: 'You are already on the support team — open Support to see customer tickets: /support' });
+    }
+    // Reuse an open ticket if the customer already has one.
+    const { rows: open } = await pool.query(
+      `SELECT id, assignee_id FROM tickets
+       WHERE user_id = $1 AND status IN ('open', 'in_progress')
+       ORDER BY created_at DESC LIMIT 1`, [res.locals.user.id]);
+    let ticketId = open.length ? open[0].id : null;
+    let assigneeId = open.length ? open[0].assignee_id : null;
+    const online = onlineStaff();
+    // Pick the online admin/agent with the fewest open assigned tickets.
+    let chosen = null;
+    if (online.length) {
+      const counts = await Promise.all(online.map(async (st) => {
+        const { rows } = await pool.query(
+          `SELECT COUNT(*)::int AS n FROM tickets
+           WHERE assignee_id = $1 AND status IN ('open', 'in_progress')`, [st.id]);
+        return { ...st, open: rows[0].n };
+      }));
+      counts.sort((a, b) => a.open - b.open);
+      chosen = counts[0];
+    }
+    if (!ticketId) {
+      const { rows } = await pool.query(
+        'INSERT INTO tickets (user_id, subject, status, assignee_id) VALUES ($1, $2, $3, $4) RETURNING id',
+        [res.locals.user.id, 'Live chat — customer asked for a human', 'open', chosen ? chosen.id : null]);
+      ticketId = rows[0].id;
+      assigneeId = chosen ? chosen.id : null;
+      await pool.query(
+        'INSERT INTO ticket_messages (ticket_id, user_id, body, is_ai) VALUES ($1, NULL, $2, TRUE)',
+        [ticketId, `Aduako connected ${res.locals.user.name} to ${chosen ? chosen.name + ' (' + chosen.role + ')' : 'the support team'}. The customer asked to talk to a human.`]);
+    } else if (!assigneeId && chosen) {
+      await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [chosen.id, ticketId]);
+      assigneeId = chosen.id;
+    }
+    const targets = chosen ? [chosen.id] : await staffIds(res.locals.user.id);
+    notifyUsers(req, targets,
+      `Live chat: ${res.locals.user.name} wants a human`,
+      `Aduako connected ${res.locals.user.name} to you in ticket #${ticketId}. They are waiting in the chat room.`,
+      `/support/${ticketId}`);
+    return res.json({
+      name: 'Aduako',
+      ticketId,
+      reply: chosen
+        ? `You are connected! ${chosen.name} (${chosen.role}) is online now and has been notified. Join the live chat here: /support/${ticketId}`
+        : `I have opened a live chat for you and notified our admins and agents — the first one online will join you there. Open it here: /support/${ticketId}`,
+    });
+  }
   const reply = await assistantReply(
-    req.body.message || '', res.locals.settings,
+    message, res.locals.settings,
     res.locals.user ? res.locals.user.id : null);
   res.json({ reply, name: 'Aduako' });
 });
