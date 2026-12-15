@@ -235,7 +235,17 @@ async function setSettings(values) {
 
 function money(cents, currency) {
   const amount = (cents / 100).toFixed(2);
-  return `${currency} ${amount}`;
+  return `${currency} ${amount}
+-- Analytics page views + account lockout columns (2026-12-15).
+CREATE TABLE IF NOT EXISTS page_views (
+  id SERIAL PRIMARY KEY,
+  path TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS page_views_created ON page_views(created_at DESC);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+`;
 }
 
 module.exports = { pool, initDb, getSettings, setSettings, money };
