@@ -644,6 +644,11 @@ app.post('/register', authRateLimit, async (req, res) => {
         role,
       ]
     );
+    // Alert admins/agents (bell + email) whenever a new account is created.
+    staffIds(rows[0].id).then((ids) => notifyUsers(req, ids,
+      `New account created: ${displayName(firstName, middleName, lastName)}`,
+      `${displayName(firstName, middleName, lastName)} just created an account on ${res.locals.settings.shop_name}. Email: ${email || '—'} · Phone: ${phone || '—'}`,
+      '/admin/users')).catch(() => {});
     if (verifyChannel) {
       const issued = await issueCode(verifyChannel, 'register', res.locals.settings.shop_name);
       const notice = issued.ok
