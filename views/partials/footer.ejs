@@ -110,7 +110,12 @@ document.querySelectorAll('.attach-row').forEach(function (row) {
   function add(text, who) {
     var div = document.createElement('div');
     div.className = 'aduako-msg ' + who;
-    div.textContent = text;
+    if (who === 'bot') {
+      div.innerHTML = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/(\/(?:support\/\d+|login|register|support))/g, '<a href="$1">$1</a>');
+    } else {
+      div.textContent = text;
+    }
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
     return div;
@@ -123,7 +128,8 @@ document.querySelectorAll('.attach-row').forEach(function (row) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: q }),
     }).then(function (r) { return r.json(); }).then(function (data) {
-      thinking.textContent = data.reply || 'Sorry, something went wrong. Please open a support ticket.';
+      thinking.innerHTML = (data.reply || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/(\/(?:support\/\d+|login|register|support))/g, '<a href="$1">Open live chat</a>') || 'Sorry, something went wrong. Please open a support ticket.';
       log.scrollTop = log.scrollHeight;
     }).catch(function () {
       thinking.textContent = 'Sorry, I could not reach the shop just now. Please try again.';
@@ -147,5 +153,16 @@ document.querySelectorAll('.attach-row').forEach(function (row) {
   });
 })();
 </script>
+<% if (user && (user.role === 'admin' || user.role === 'agent')) { %>
+<script>
+// Tell Aduako this admin/agent is online, so customers asking for a human
+// get connected to someone who is actually here.
+(function () {
+  function beat() { fetch('/api/staff-presence', { method: 'POST' }).catch(function () {}); }
+  beat();
+  setInterval(beat, 20000);
+})();
+</script>
+<% } %>
 </body>
 </html>
