@@ -57,5 +57,31 @@ document.querySelectorAll('.attach-row').forEach(function (row) {
   });
 });
 </script>
+<script>
+// Add the CSRF security token to every form and fetch() POST.
+(function () {
+  var token = <%- JSON.stringify(typeof csrfToken !== 'undefined' ? csrfToken : '') %>;
+  if (!token) return;
+  document.querySelectorAll('form[method="POST" i], form[method="post"]').forEach(function (form) {
+    if (form.querySelector('input[name="_csrf"]')) return;
+    if ((form.enctype || '').indexOf('multipart') === 0) {
+      // Multipart bodies are parsed later; carry the token in the URL.
+      form.action += (form.action.indexOf('?') === -1 ? '?' : '&') + '_csrf=' + encodeURIComponent(token);
+      return;
+    }
+    var input = document.createElement('input');
+    input.type = 'hidden'; input.name = '_csrf'; input.value = token;
+    form.appendChild(input);
+  });
+  var origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    opts = opts || {};
+    if ((opts.method || 'GET').toUpperCase() === 'POST') {
+      opts.headers = Object.assign({}, opts.headers, { 'x-csrf-token': token });
+    }
+    return origFetch(url, opts);
+  };
+})();
+</script>
 </body>
 </html>
