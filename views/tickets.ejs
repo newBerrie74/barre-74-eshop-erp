@@ -2,7 +2,7 @@
 <h1>Support</h1>
 
 <div class="card chat">
-  <h2>Ask the AI assistant</h2>
+  <h2>Chat with Aduako</h2>
   <p class="muted">Ask about a product's price or stock, or about an order — e.g. "Is the yoga mat in stock?" or "Order #1 status".</p>
   <div id="chat-log" class="chat-log"></div>
   <form id="chat-form" class="row">
@@ -52,7 +52,7 @@ document.getElementById('chat-form').addEventListener('submit', async function (
     body: JSON.stringify({ message: q }),
   });
   var data = await res.json();
-  log.innerHTML += '<p><strong>Assistant:</strong> ' + (data.reply || 'Sorry, something went wrong.').replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>';
+  log.innerHTML += '<p><strong>Aduako:</strong> ' + (data.reply || 'Sorry, something went wrong.').replace(/</g, '&lt;').replace(/\n/g, '<br>') + '</p>';
   log.scrollTop = log.scrollHeight;
 });
 </script>
