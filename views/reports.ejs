@@ -1,0 +1,65 @@
+<%- include('partials/header') %>
+<h1>Analytics &amp; reports</h1>
+<p class="muted">Last 30 days. <a href="/admin/reports/orders.csv">Download orders report (CSV)</a></p>
+
+<div class="report-stats">
+  <div class="stat"><strong><%= views30 %></strong><span>Page views (30 days)</span></div>
+  <div class="stat"><strong><%= totals.orders %></strong><span>Total orders</span></div>
+  <div class="stat"><strong><%= money(totals.paid_cents) %></strong><span>Paid revenue</span></div>
+  <div class="stat"><strong><%= money(totals.avg_cents) %></strong><span>Average order</span></div>
+  <div class="stat"><strong><%= newUsers30 %></strong><span>New accounts (30 days)</span></div>
+</div>
+
+<h2>Orders &amp; paid revenue — last 30 days</h2>
+<% var maxPaid = Math.max.apply(null, daily.map(function(d){return d.paid_cents;}).concat([1])); %>
+<div class="report-bars">
+  <% daily.forEach(function(d) { %>
+    <div class="report-bar-row">
+      <span class="report-day"><%= d.day.slice(5) %></span>
+      <span class="report-bar-track"><span class="report-bar" style="width:<%= Math.round(d.paid_cents / maxPaid * 100) %>%"></span></span>
+      <span class="report-val"><%= d.orders %> orders · <%= money(d.paid_cents) %> paid</span>
+    </div>
+  <% }) %>
+</div>
+
+<div class="report-grid">
+  <section>
+    <h2>Orders by status</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Status</th><th>Orders</th><th>Value</th></tr></thead>
+      <tbody><% byStatus.forEach(function(r) { %>
+        <tr><td><span class="badge <%= r.status %>"><%= r.status %></span></td><td><%= r.n %></td><td><%= money(r.cents) %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Orders by payment</h2>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Payment</th><th>Orders</th><th>Value</th></tr></thead>
+      <tbody><% byPayment.forEach(function(r) { %>
+        <tr><td><%= r.payment_status %></td><td><%= r.n %></td><td><%= money(r.cents) %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Top products</h2>
+    <% if (!topProducts.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Product</th><th>Sold</th><th>Revenue</th></tr></thead>
+      <tbody><% topProducts.forEach(function(r) { %>
+        <tr><td><%= r.name %></td><td><%= r.qty %></td><td><%= money(r.cents) %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Most viewed pages</h2>
+    <% if (!topPages.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Page</th><th>Views</th></tr></thead>
+      <tbody><% topPages.forEach(function(r) { %>
+        <tr><td><%= r.path %></td><td><%= r.n %></td></tr>
+      <% }) %></tbody>
+    </table></div>
+  </section>
+</div>
+<%- include('partials/footer') %>
