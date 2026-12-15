@@ -94,7 +94,6 @@ app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'SAMEORIGIN');
   res.set('Referrer-Policy', 'same-origin');
-  res.set('X-Content-Type-Options', 'nosniff');
   res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.set('Cross-Origin-Opener-Policy', 'same-origin');
   if (process.env.NODE_ENV === 'production') {
@@ -111,6 +110,11 @@ function authRateLimit(req, res, next) {
   if (hits.length >= 30) return res.status(429).send('Too many attempts. Please wait a few minutes and try again.');
   hits.push(now);
   authAttempts.set(key, hits);
+  if (authAttempts.size > 5000) {
+    for (const [k, v] of authAttempts) {
+      if (!v.some((t) => now - t < 15 * 60 * 1000)) authAttempts.delete(k);
+    }
+  }
   next();
 }
 
@@ -1967,9 +1971,24 @@ app.post('/api/assistant', requireLogin, async (req, res) => {
 });
 
 // ---- errors & start ----------------------------------------------------------
+app.use((req, res) => {
+  res.status(404);
+  try {
+    res.render('error', { code: 404, message: 'Sorry, that page does not exist.' });
+  } catch (e) { res.send('Page not found.'); }
+});
 app.use((err, req, res, next) => {
+  if (err && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).send('That file is too large (10MB max). Please go back and try a smaller photo or file.');
+  }
+  if (err && err.name === 'MulterError') {
+    return res.status(400).send('Upload problem: ' + err.message + '. Please go back and try again.');
+  }
   console.error(err);
-  res.status(500).send('Something went wrong. Please try again.');
+  res.status(500);
+  try {
+    res.render('error', { code: 500, message: 'Something went wrong on our side. Please try again in a moment.' });
+  } catch (e) { res.send('Something went wrong. Please try again.'); }
 });
 
 initDb()
