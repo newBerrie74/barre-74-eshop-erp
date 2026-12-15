@@ -196,6 +196,16 @@ CREATE INDEX IF NOT EXISTS orders_paystack_reference_idx ON orders(paystack_refe
 CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS tickets_user_id_idx ON tickets(user_id);
 CREATE INDEX IF NOT EXISTS product_images_product_id_idx ON product_images(product_id);
+
+-- Analytics page views + account lockout columns (2026-12-15).
+CREATE TABLE IF NOT EXISTS page_views (
+  id SERIAL PRIMARY KEY,
+  path TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS page_views_created ON page_views(created_at DESC);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
 `;
 
 const DEFAULT_SETTINGS = {
@@ -235,17 +245,7 @@ async function setSettings(values) {
 
 function money(cents, currency) {
   const amount = (cents / 100).toFixed(2);
-  return `${currency} ${amount}
--- Analytics page views + account lockout columns (2026-12-15).
-CREATE TABLE IF NOT EXISTS page_views (
-  id SERIAL PRIMARY KEY,
-  path TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS page_views_created ON page_views(created_at DESC);
-ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
-`;
+  return `${currency} ${amount}`;
 }
 
 module.exports = { pool, initDb, getSettings, setSettings, money };
