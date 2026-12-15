@@ -12,21 +12,7 @@
   <label>Phone number
     <span class="phone-field">
       <select name="phone_country" aria-label="Country code">
-          <option value="+233" selected>Ghana (+233)</option>
-          <option value="+234">Nigeria (+234)</option>
-          <option value="+254">Kenya (+254)</option>
-          <option value="+255">Tanzania (+255)</option>
-          <option value="+256">Uganda (+256)</option>
-          <option value="+27">South Africa (+27)</option>
-          <option value="+225">Côte d'Ivoire (+225)</option>
-          <option value="+237">Cameroon (+237)</option>
-          <option value="+44">United Kingdom (+44)</option>
-          <option value="+1">USA / Canada (+1)</option>
-          <option value="+49">Germany (+49)</option>
-          <option value="+33">France (+33)</option>
-          <option value="+971">UAE (+971)</option>
-          <option value="+91">India (+91)</option>
-          <option value="+86">China (+86)</option>
+          <% countries.forEach(function(c) { %><option value="<%= c.code %>"<%= c.name === 'Ghana' ? ' selected' : '' %>><%= c.name %> (<%= c.code %>)</option><% }) %>
       </select>
       <input type="tel" name="phone" value="<%= values.phone || '' %>" placeholder="24 123 4567"
              autocomplete="tel-national" inputmode="numeric" pattern="[0-9 ]+" required
@@ -35,13 +21,13 @@
   </label>
   <label>Password
     <span class="password-field">
-      <input type="password" name="password" id="password" minlength="6" autocomplete="new-password" required>
+      <input type="password" name="password" id="password" minlength="8" autocomplete="new-password" required>
       <button type="button" class="btn ghost small" data-toggle-password="password">Show</button>
     </span>
   </label>
   <label>Confirm password
     <span class="password-field">
-      <input type="password" name="confirm_password" id="confirm_password" minlength="6" autocomplete="new-password" required>
+      <input type="password" name="confirm_password" id="confirm_password" minlength="8" autocomplete="new-password" required>
       <button type="button" class="btn ghost small" data-toggle-password="confirm_password">Show</button>
     </span>
   </label>
