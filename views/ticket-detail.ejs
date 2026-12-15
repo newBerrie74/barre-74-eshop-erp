@@ -28,10 +28,15 @@
   </div>
 <% } %>
 
-<div class="messages">
+<div class="presence-bar" id="presenceBar" aria-live="polite">
+  <span class="presence-dot offline" id="customerDot"></span><span id="customerPresence">Customer offline</span>
+  <span class="presence-sep">·</span>
+  <span class="presence-dot offline" id="staffDot"></span><span id="staffPresence">Support offline</span>
+</div>
+<div class="messages" id="messages">
   <% messages.forEach(function(m) { %>
-    <div class="message <%= m.is_ai ? 'ai' : (m.user_id === user.id ? 'mine' : 'theirs') %>">
-      <strong><%= m.is_ai ? 'AI assistant' : (m.author_name || 'Customer') %>:</strong>
+    <div class="message <%= m.is_ai ? 'ai' : (m.user_id === user.id ? 'mine' : 'theirs') %>" data-id="<%= m.id %>">
+      <strong><%= m.is_ai ? 'Aduako' : (m.author_name || 'Customer') %>:</strong>
       <% if (m.body) { %><p><%= m.body %></p><% } %>
       <% (m.attachments || []).forEach(function(a) { %>
         <% if ((a.mime_type || '').indexOf('image/') === 0) { %>
@@ -55,7 +60,7 @@
   <div class="row">
     <button class="btn" type="submit">Send reply</button>
     <% if (isStaff) { %>
-      <button class="btn secondary" type="button" id="draft-btn">Draft with AI</button>
+      <button class="btn secondary" type="button" id="draft-btn">Draft with Aduako</button>
     <% } %>
   </div>
 </form>
@@ -104,6 +109,56 @@ document.getElementById('draft-btn').addEventListener('click', async function ()
   }
   poll();
   setInterval(poll, 2500);
+})();
+</script>
+<script>
+// Live chat: presence heartbeat + online indicators + new messages appear
+// without refreshing.
+(function () {
+  var ticketId = <%= ticket.id %>;
+  var box = document.getElementById('messages');
+  function lastId() {
+    var els = box.querySelectorAll('.message[data-id]');
+    return els.length ? parseInt(els[els.length - 1].getAttribute('data-id'), 10) : 0;
+  }
+  function esc(t) { var d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+  function heartbeat() { fetch('/support/' + ticketId + '/presence', { method: 'POST' }).catch(function () {}); }
+  function pollPresence() {
+    fetch('/support/' + ticketId + '/presence').then(function (r) { return r.json(); }).then(function (data) {
+      var online = data.online || [];
+      var customer = online.filter(function (p) { return p.role === 'customer'; });
+      var staff = online.filter(function (p) { return p.role === 'admin' || p.role === 'agent'; });
+      var cDot = document.getElementById('customerDot'), sDot = document.getElementById('staffDot');
+      cDot.className = 'presence-dot ' + (customer.length ? 'online' : 'offline');
+      sDot.className = 'presence-dot ' + (staff.length ? 'online' : 'offline');
+      document.getElementById('customerPresence').textContent = customer.length
+        ? 'Customer online (' + customer.map(function (p) { return p.name; }).join(', ') + ')'
+        : 'Customer offline';
+      document.getElementById('staffPresence').textContent = staff.length
+        ? 'Support online (' + staff.map(function (p) { return p.name + ' · ' + p.role; }).join(', ') + ')'
+        : 'Support offline';
+    }).catch(function () {});
+  }
+  function pollMessages() {
+    fetch('/support/' + ticketId + '/messages?after=' + lastId())
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        (data.messages || []).forEach(function (m) {
+          if (box.querySelector('.message[data-id="' + m.id + '"]')) return;
+          var div = document.createElement('div');
+          div.className = 'message ' + (m.is_ai ? 'ai' : (m.user_id === data.me ? 'mine' : 'theirs'));
+          div.setAttribute('data-id', m.id);
+          div.innerHTML = '<strong>' + esc(m.is_ai ? 'Aduako' : (m.author_name || 'Customer')) + ':</strong>' +
+            (m.body ? '<p>' + esc(m.body) + '</p>' : '');
+          box.appendChild(div);
+          div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }).catch(function () {});
+  }
+  heartbeat(); pollPresence();
+  setInterval(heartbeat, 5000);
+  setInterval(pollPresence, 5000);
+  setInterval(pollMessages, 3000);
 })();
 </script>
 <%- include('partials/footer') %>
