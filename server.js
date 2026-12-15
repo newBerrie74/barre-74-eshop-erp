@@ -15,8 +15,10 @@ const { assistantReply, draftReply } = require('./lib/ai');
 const paystack = require('./lib/paystack');
 const cloudinary = require('./lib/cloudinary');
 const notify = require('./lib/notify');
+const COUNTRIES = require('./lib/countries');
 
 const app = express();
+app.disable('x-powered-by');
 
 // Product categories shown when "All products" is tapped on the shop.
 const CATEGORIES = [
@@ -70,7 +72,7 @@ const PORT = process.env.PORT || 3000;
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1); // Render terminates TLS in front of the app
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 // Express 4 does not forward rejected promises from async handlers to the
 // error middleware, and Node crashes on unhandled rejections — wrap every
 // route handler so a bad ID or DB hiccup returns 500 instead of killing
@@ -92,6 +94,12 @@ app.use((req, res, next) => {
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('X-Frame-Options', 'SAMEORIGIN');
   res.set('Referrer-Policy', 'same-origin');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.set('Cross-Origin-Opener-Policy', 'same-origin');
+  if (process.env.NODE_ENV === 'production') {
+    res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 // Simple in-memory rate limit for auth endpoints (per IP).
@@ -140,7 +148,7 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
   res.status(200).send('OK');
 });
 
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Product photo uploads: files picked on the admin's phone or laptop are
@@ -330,6 +338,21 @@ app.use(session({
   },
 }));
 
+// CSRF protection: every POST must carry the session token (the footer
+// script adds it to forms and fetch calls). Paystack's webhook is exempt —
+// it is authenticated by its HMAC signature instead.
+app.use((req, res, next) => {
+  if (!req.session.csrfToken) req.session.csrfToken = crypto.randomBytes(32).toString('hex');
+  res.locals.csrfToken = req.session.csrfToken;
+  if (req.method === 'POST' && req.path !== '/payment/webhook') {
+    const sent = (req.body && req.body._csrf) || req.query._csrf || req.get('x-csrf-token') || '';
+    const ok = sent.length === req.session.csrfToken.length &&
+      crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(req.session.csrfToken));
+    if (!ok) return res.status(403).send('Security check failed. Please go back, refresh the page, and try again.');
+  }
+  next();
+});
+
 // ---- helpers -------------------------------------------------------------
 app.use(async (req, res, next) => {
   res.locals.settings = await getSettings().catch(() => ({
@@ -337,6 +360,7 @@ app.use(async (req, res, next) => {
     accent_color: '#6d28d9', announcement: '', default_mode: 'auto',
   }));
   res.locals.categories = CATEGORIES;
+  res.locals.countries = COUNTRIES;
   res.locals.categoryTree = CATEGORY_TREE;
   res.locals.user = null;
   if (req.session.userId) {
@@ -371,6 +395,14 @@ app.use(async (req, res, next) => {
   next();
 });
 
+// Analytics: count shop page views (not admin, API, or assets).
+app.use((req, res, next) => {
+  if (req.method === 'GET' && !req.path.startsWith('/admin') &&
+      !req.path.startsWith('/api') && !req.path.includes('.')) {
+    pool.query('INSERT INTO page_views (path) VALUES ($1)', [req.path.slice(0, 200)]).catch(() => {});
+  }
+  next();
+});
 const requireLogin = (req, res, next) =>
   res.locals.user ? next() : res.redirect('/login');
 const requireStaff = (req, res, next) => {
@@ -582,7 +614,7 @@ app.post('/register', authRateLimit, async (req, res) => {
   if (!phone) return fail('Please enter your phone number.');
   if (email && !looksLikeEmail(email)) return fail('That email address does not look right.');
   if (phone && !/^\+?\d{9,15}$/.test(phone)) return fail('That phone number does not look right.');
-  if (password.length < 6) return fail('Password must be at least 6 characters.');
+  if (password.length < 8) return fail('Password must be at least 8 characters.');
   if (password !== confirm) return fail('The two passwords do not match. Type them again.');
 
   try {
@@ -714,9 +746,22 @@ app.post('/login', authRateLimit, async (req, res) => {
       codeLoginAvailable: notify.emailConfigured() || notify.smsConfigured(),
     });
   const user = await findUserByIdentifier(identifier);
+  if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
+    return fail('Too many wrong passwords. This account is locked for a few minutes — please wait and try again, or use Log in with a code.');
+  }
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+    if (user) {
+      await pool.query(
+        `UPDATE users SET failed_login_attempts = failed_login_attempts + 1,
+           locked_until = CASE WHEN failed_login_attempts + 1 >= 5
+             THEN now() + INTERVAL '15 minutes' ELSE locked_until END
+         WHERE id = $1`, [user.id]).catch(() => {});
+    }
     return fail('Wrong email/phone or password.');
   }
+  await pool.query(
+    'UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1',
+    [user.id]).catch(() => {});
   if (user.status === 'paused') {
     return fail('This account is paused. Contact the shop to reactivate it.');
   }
@@ -809,7 +854,7 @@ app.post('/reset-password', async (req, res) => {
   if (!identifier) return render('Request a code first, then enter it here.');
   const password = String(req.body.password || '');
   const confirm = String(req.body.confirm_password || '');
-  if (password.length < 6) return render('Password must be at least 6 characters.');
+  if (password.length < 8) return render('Password must be at least 8 characters.');
   if (password !== confirm) return render('The two passwords do not match. Type them again.');
   const result = await checkCode(identifier, 'reset', req.body.code);
   if (!result.ok) return render(result.error);
@@ -1279,6 +1324,59 @@ app.get('/dashboard', requireStaff, async (req, res) => {
 });
 
 // ---- order management (staff) --------------------------------------------
+
+// ---- analytics & reports (admin) -----------------------------------------
+app.get('/admin/reports', requireAdmin, async (req, res) => {
+  const [daily, byStatus, byPayment, topProducts, views, usersDaily, totals] = await Promise.all([
+    pool.query(`SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+        COUNT(o.id)::int AS orders,
+        COALESCE(SUM(o.total_cents) FILTER (WHERE o.payment_status = 'paid'), 0)::int AS paid_cents,
+        COALESCE(SUM(o.total_cents), 0)::int AS total_cents
+      FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') AS d(day)
+      LEFT JOIN orders o ON o.created_at::date = d.day
+      GROUP BY d.day ORDER BY d.day`),
+    pool.query(`SELECT status, COUNT(*)::int AS n, COALESCE(SUM(total_cents),0)::int AS cents
+      FROM orders GROUP BY status ORDER BY n DESC`),
+    pool.query(`SELECT payment_status, COUNT(*)::int AS n, COALESCE(SUM(total_cents),0)::int AS cents
+      FROM orders GROUP BY payment_status ORDER BY n DESC`),
+    pool.query(`SELECT oi.name, SUM(oi.qty)::int AS qty,
+        SUM(oi.qty * oi.price_cents)::int AS cents
+      FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.status <> 'cancelled'
+      GROUP BY oi.name ORDER BY cents DESC LIMIT 10`),
+    pool.query(`SELECT path, COUNT(*)::int AS n FROM page_views
+      WHERE created_at > now() - INTERVAL '30 days'
+      GROUP BY path ORDER BY n DESC LIMIT 10`).catch(() => ({ rows: [] })),
+    pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE created_at > now() - INTERVAL '30 days'`),
+    pool.query(`SELECT COUNT(*)::int AS orders,
+        COALESCE(SUM(total_cents) FILTER (WHERE payment_status = 'paid'),0)::int AS paid_cents,
+        COALESCE(AVG(total_cents),0)::int AS avg_cents FROM orders`),
+  ]);
+  const views30 = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM page_views WHERE created_at > now() - INTERVAL '30 days'`
+  ).catch(() => ({ rows: [{ n: 0 }] }));
+  res.render('reports', {
+    daily: daily.rows, byStatus: byStatus.rows, byPayment: byPayment.rows,
+    topProducts: topProducts.rows, topPages: views.rows,
+    newUsers30: usersDaily.rows[0].n, totals: totals.rows[0],
+    views30: views30.rows[0].n,
+  });
+});
+app.get('/admin/reports/orders.csv', requireAdmin, async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT o.id, o.created_at, o.customer_name, o.status, o.payment_status,
+            o.total_cents, u.email, u.phone
+     FROM orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.id`);
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = ['Order,Date,Customer,Status,Payment,Total (GHS),Email,Phone']
+    .concat(rows.map((r) => [r.id, new Date(r.created_at).toISOString(), r.customer_name,
+      r.status, r.payment_status, (r.total_cents / 100).toFixed(2), r.email, r.phone].map(esc).join(',')))
+    .join('\n');
+  res.set('Content-Type', 'text/csv');
+  res.set('Content-Disposition', 'attachment; filename="orders-report.csv"');
+  res.send(csv);
+});
+
 app.get('/admin/orders', requireStaff, async (req, res) => {
   const { rows: orders } = await pool.query(
     `SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
