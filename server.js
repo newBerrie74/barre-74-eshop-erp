@@ -1187,7 +1187,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
     // Orders are auto-accepted: tell the customer, and alert staff.
     notifyUsers(req, [res.locals.user.id],
       `Order #${orderId} accepted`,
-      `Your order #${orderId} has been accepted. Total: ${money(total, res.locals.settings.currency || 'GHS')}. Pay online with MoMo/card or on delivery.`,
+      `Your order #${orderId} has been accepted. Total: ${money(total, res.locals.settings.currency || 'GHS')}. Pay online with MoMo, card, or bank transfer — or on delivery.`,
       `/orders/${orderId}`);
     staffIds(res.locals.user.id).then((ids) => notifyUsers(req, ids,
       `New order #${orderId} (auto-accepted)`,
