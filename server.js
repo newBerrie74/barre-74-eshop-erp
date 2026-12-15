@@ -1873,7 +1873,8 @@ app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req,
 
 // Typing indicator: in-memory heartbeats per ticket (no DB needed).
 // A client posts while typing; others poll and see who is typing.
-const typingState = new Map(); // ticketId -> Map(userId -> {name, role, expires})
+const typingState = new Map();
+const presenceState = new Map(); // ticketId -> Map(userId -> {name, role, expires}) // ticketId -> Map(userId -> {name, role, expires})
 async function loadTicketForUser(req, res) {
   const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
   const ticket = rows[0];
@@ -1952,6 +1953,46 @@ app.post('/support/:id/status', requireStaff, async (req, res) => {
   res.redirect(`/support/${req.params.id}`);
 });
 
+// Live chat presence: heartbeat while the ticket room is open; shows who
+// (customer / admin / agent) is online right now.
+app.post('/support/:id/presence', requireLogin, async (req, res) => {
+  const ticket = await loadTicketForUser(req, res);
+  if (!ticket) return;
+  if (!presenceState.has(ticket.id)) presenceState.set(ticket.id, new Map());
+  presenceState.get(ticket.id).set(res.locals.user.id, {
+    name: res.locals.user.first_name || res.locals.user.name,
+    role: res.locals.user.role,
+    expires: Date.now() + 12000,
+  });
+  res.json({ ok: true });
+});
+app.get('/support/:id/presence', requireLogin, async (req, res) => {
+  const ticket = await loadTicketForUser(req, res);
+  if (!ticket) return;
+  const now = Date.now();
+  const online = [];
+  const perTicket = presenceState.get(ticket.id);
+  if (perTicket) {
+    for (const [userId, info] of perTicket) {
+      if (info.expires < now) { perTicket.delete(userId); continue; }
+      online.push({ id: userId, name: info.name, role: info.role, me: userId === res.locals.user.id });
+    }
+  }
+  res.json({ online, customerId: ticket.user_id, assigneeId: ticket.assignee_id });
+});
+// Live messages: poll for new messages without refreshing the page.
+app.get('/support/:id/messages', requireLogin, async (req, res) => {
+  const ticket = await loadTicketForUser(req, res);
+  if (!ticket) return;
+  const after = parseInt(req.query.after, 10) || 0;
+  const { rows } = await pool.query(
+    `SELECT m.id, m.body, m.is_ai, m.user_id, m.created_at, u.name AS author_name, u.role AS author_role
+     FROM ticket_messages m LEFT JOIN users u ON u.id = m.user_id
+     WHERE m.ticket_id = $1 AND m.id > $2 ORDER BY m.id`,
+    [ticket.id, after]);
+  res.json({ messages: rows, me: res.locals.user.id });
+});
+
 // AI-drafted reply for staff (rule-based, from ticket + live data).
 app.post('/support/:id/draft', requireStaff, async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
@@ -1965,9 +2006,11 @@ app.post('/support/:id/draft', requireStaff, async (req, res) => {
 });
 
 // ---- AI assistant (rule-based, no external key) ------------------------------
-app.post('/api/assistant', requireLogin, async (req, res) => {
-  const reply = await assistantReply(req.body.message || '', res.locals.settings, res.locals.user.id);
-  res.json({ reply });
+app.post('/api/assistant', async (req, res) => {
+  const reply = await assistantReply(
+    req.body.message || '', res.locals.settings,
+    res.locals.user ? res.locals.user.id : null);
+  res.json({ reply, name: 'Aduako' });
 });
 
 // ---- errors & start ----------------------------------------------------------
