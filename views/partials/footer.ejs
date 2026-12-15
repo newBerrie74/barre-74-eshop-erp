@@ -83,5 +83,69 @@ document.querySelectorAll('.attach-row').forEach(function (row) {
   };
 })();
 </script>
+<button type="button" class="aduako-fab" id="aduakoFab" aria-haspopup="dialog">&#128172; Aduako</button>
+<section class="aduako-panel" id="aduakoPanel" role="dialog" aria-label="Chat with Aduako" hidden>
+  <div class="aduako-head"><strong>Aduako</strong><span>Shop assistant · replies instantly</span><span class="presence-dot online" title="Online"></span></div>
+  <div class="aduako-log" id="aduakoLog"></div>
+  <div class="aduako-quick">
+    <button type="button" data-q="What products do you have and their prices?">Prices</button>
+    <button type="button" data-q="What is in stock?">In stock</button>
+    <button type="button" data-q="Where is my order?">My order</button>
+    <button type="button" data-q="I want to talk to a human">Talk to a human</button>
+  </div>
+  <form class="aduako-form" id="aduakoForm">
+    <input type="text" id="aduakoInput" placeholder="Ask Aduako…" autocomplete="off" aria-label="Message Aduako">
+    <button class="btn" type="submit">Send</button>
+  </form>
+</section>
+<script>
+// Aduako chatbot widget (site-wide).
+(function () {
+  var fab = document.getElementById('aduakoFab');
+  var panel = document.getElementById('aduakoPanel');
+  var log = document.getElementById('aduakoLog');
+  var form = document.getElementById('aduakoForm');
+  var input = document.getElementById('aduakoInput');
+  var greeted = false;
+  function add(text, who) {
+    var div = document.createElement('div');
+    div.className = 'aduako-msg ' + who;
+    div.textContent = text;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    return div;
+  }
+  function ask(q) {
+    if (!q.trim()) return;
+    add(q, 'me');
+    var thinking = add('Aduako is typing…', 'bot');
+    fetch('/api/assistant', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: q }),
+    }).then(function (r) { return r.json(); }).then(function (data) {
+      thinking.textContent = data.reply || 'Sorry, something went wrong. Please open a support ticket.';
+      log.scrollTop = log.scrollHeight;
+    }).catch(function () {
+      thinking.textContent = 'Sorry, I could not reach the shop just now. Please try again.';
+    });
+  }
+  fab.addEventListener('click', function () {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden && !greeted) {
+      greeted = true;
+      add('Hello! I am Aduako, your shop assistant. Ask me about prices, stock, or your order — or tap a button below.', 'bot');
+    }
+    if (!panel.hidden) input.focus();
+  });
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = input.value; input.value = '';
+    ask(q);
+  });
+  panel.querySelectorAll('.aduako-quick button').forEach(function (b) {
+    b.addEventListener('click', function () { ask(b.getAttribute('data-q')); });
+  });
+})();
+</script>
 </body>
 </html>
