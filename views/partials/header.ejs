@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title><%= settings.shop_name %></title>
 <meta name="description" content="<%= settings.shop_name %> — quality products at honest prices in Ghana. Pay with MTN MoMo, Vodafone Cash, AirtelTigo, bank card, or on delivery.">
 <meta property="og:title" content="<%= settings.shop_name %>">
@@ -46,6 +46,7 @@
         <a href="/admin/orders"><span class="nav-icon">&#128203;</span>Orders</a>
       <% } %>
       <% if (user.role === 'admin') { %>
+        <a href="/admin/reports"><span class="nav-icon">&#128200;</span>Reports</a>
         <a href="/admin/inventory"><span class="nav-icon">&#128452;</span>Inventory</a>
         <a href="/admin/users"><span class="nav-icon">&#128101;</span>Users</a>
         <a href="/admin/settings"><span class="nav-icon">&#9881;</span>Settings</a>
