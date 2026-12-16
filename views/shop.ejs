@@ -80,6 +80,14 @@
           <p class="stock <%= p.stock <= p.low_stock_threshold ? 'low' : 'ok' %>"><%= p.stock %> in stock</p>
           <form method="POST" action="/cart/add" class="card-actions">
             <input type="hidden" name="productId" value="<%= p.id %>">
+            <input type="hidden" name="image" value="<%= p.image_url || '' %>">
+            <% var popts = String(p.options || '').split(',').map(function(o){return o.trim();}).filter(Boolean); %>
+            <% if (popts.length) { %>
+            <select name="option" required aria-label="Choose your option">
+              <option value="">Select option…</option>
+              <% popts.forEach(function(o) { %><option value="<%= o %>"><%= o %></option><% }) %>
+            </select>
+            <% } %>
             <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" aria-label="Quantity">
             <button class="btn" type="submit">Add to cart</button>
           </form>
