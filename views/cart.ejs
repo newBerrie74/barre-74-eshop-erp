@@ -32,7 +32,30 @@
       <div class="summary-row"><span>Items (<%= cart.lines.reduce((n, l) => n + l.qty, 0) %>)</span><span><%= money(cart.total) %></span></div>
       <div class="summary-row grand"><span>Total</span><span><%= money(cart.total) %></span></div>
       <% if (user) { %>
-        <form method="POST" action="/checkout"><button class="btn block" type="submit">Place order</button></form>
+        <form method="POST" action="/checkout" class="checkout-form">
+          <fieldset class="shipping-fields">
+            <legend>Shipping address (Ghana only)</legend>
+            <label>Region
+              <select name="shipping_region" required>
+                <option value="">Choose your region…</option>
+                <% regions.forEach(function(r) { %><option value="<%= r %>" <%= savedShipping && savedShipping.shipping_region === r ? 'selected' : '' %>><%= r %></option><% }) %>
+              </select>
+            </label>
+            <label>Town / city
+              <input type="text" name="shipping_town" placeholder="e.g. Kumasi" required value="<%= savedShipping ? savedShipping.shipping_town : '' %>">
+            </label>
+            <label>Street / house address
+              <input type="text" name="shipping_address" placeholder="House number, street, area" value="<%= savedShipping ? savedShipping.shipping_address : '' %>">
+            </label>
+            <label>Ghana digital address
+              <input type="text" name="shipping_digital_address" placeholder="AK-123-4567" pattern="[A-Za-z]{2}-[0-9]{3}-[0-9]{4}" title="Example: AK-123-4567" style="text-transform:uppercase" value="<%= savedShipping ? savedShipping.shipping_digital_address : '' %>">
+            </label>
+            <label>Delivery phone
+              <input type="tel" name="shipping_phone" placeholder="024 123 4567" value="<%= savedShipping ? (savedShipping.shipping_phone || savedShipping.phone || '') : '' %>">
+            </label>
+          </fieldset>
+          <button class="btn block" type="submit">Place order</button>
+        </form>
       <% } else { %>
         <a class="btn block" href="/login">Log in to place your order</a>
         <p class="muted" style="text-align:center">New here? <a href="/register">Create an account</a>.</p>
