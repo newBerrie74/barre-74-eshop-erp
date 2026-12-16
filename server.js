@@ -140,7 +140,7 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
     );
     const order = rows[0];
     // Only mark paid on a verified success with the exact order amount.
-    if (order && ['unpaid', 'failed'].includes(order.payment_status) &&
+    if (order && order.status !== 'cancelled' && ['unpaid', 'failed'].includes(order.payment_status) &&
         event.data.status === 'success' &&
         event.data.currency === 'GHS' &&
         event.data.amount === order.total_cents) {
@@ -148,6 +148,15 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
         "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
         [order.id]
       );
+    }
+  }
+  if ((event.event === 'refund.processed' || event.event === 'refund.failed') && event.data) {
+    const ref = event.data.transaction && event.data.transaction.reference;
+    if (ref) {
+      const next = event.event === 'refund.processed' ? 'refunded' : 'paid';
+      await pool.query(
+        "UPDATE orders SET payment_status = $1 WHERE paystack_reference = $2 AND payment_status = 'refund_pending'",
+        [next, ref]);
     }
   }
   res.status(200).send('OK');
@@ -437,6 +446,11 @@ async function cartDetail(req) {
       lineKey: i.productId + '|' + (i.option || '') + '|' + (i.image || ''),
       lineTotal: p.price_cents * i.qty } : null;
   }).filter(Boolean);
+  // Prune deleted products from the session cart so the badge stays true.
+  if (lines.length !== items.length && req.session) {
+    const alive = new Set(rows.map((r) => r.id));
+    req.session.cart = items.filter((i) => alive.has(i.productId));
+  }
   return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0) };
 }
 
@@ -624,12 +638,14 @@ app.post('/register', authRateLimit, async (req, res) => {
   if (password.length < 8) return fail('Password must be at least 8 characters.');
   if (password !== confirm) return fail('The two passwords do not match. Type them again.');
 
+  const regClient = await pool.connect();
   try {
-    const count = await pool.query('SELECT COUNT(*)::int AS n FROM users');
+    await regClient.query('SELECT pg_advisory_lock(74074)');
+    const count = await regClient.query('SELECT COUNT(*)::int AS n FROM users');
     const role = count.rows[0].n === 0 ? 'admin' : 'customer'; // first account = admin
     const hash = await bcrypt.hash(password, 10);
     const verifyChannel = channelToVerify(email, phone);
-    const { rows } = await pool.query(
+    const { rows } = await regClient.query(
       `INSERT INTO users (name, first_name, middle_name, last_name, date_of_birth,
                           email, phone, email_verified, phone_verified, password_hash, role)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
@@ -671,6 +687,9 @@ app.post('/register', authRateLimit, async (req, res) => {
       return fail('That email or phone number already has an account. Try logging in.');
     }
     throw e;
+  } finally {
+    await regClient.query('SELECT pg_advisory_unlock(74074)').catch(() => {});
+    regClient.release();
   }
 });
 
@@ -714,7 +733,7 @@ app.post('/verify', authRateLimit, async (req, res) => {
   res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
-app.post('/verify/resend', async (req, res) => {
+app.post('/verify/resend', authRateLimit, async (req, res) => {
   const identifier = looksLikeEmail(req.body.identifier)
     ? normalizeEmail(req.body.identifier)
     : normalizePhone(req.body.identifier);
@@ -854,11 +873,11 @@ app.post('/forgot-password', authRateLimit, async (req, res) => {
   if (user) {
     const issued = await issueCode(identifier, 'reset', res.locals.settings.shop_name);
     if (!issued.ok) return render(issued.error, null);
-    req.session.pendingReset = identifier;
   }
+  req.session.pendingReset = identifier; // same response either way
   render(null, `If an account exists for ${identifier}, a 6-digit code is on its way. Enter it below with your new password.`);
 });
-app.post('/reset-password', async (req, res) => {
+app.post('/reset-password', authRateLimit, async (req, res) => {
   const identifier = req.session.pendingReset;
   const render = (error) => res.render('forgot-password', {
     error, notice: null, pendingReset: identifier || null,
@@ -872,7 +891,7 @@ app.post('/reset-password', async (req, res) => {
   if (!result.ok) return render(result.error);
   const user = await findUserByIdentifier(identifier);
   if (!user) return render('We could not find that account. Try registering instead.');
-  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+  await pool.query('UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL WHERE id = $2', [
     await bcrypt.hash(password, 10), user.id,
   ]);
   delete req.session.pendingReset;
@@ -911,7 +930,7 @@ function rpInfo(req) {
   const host = req.get('host') || '';
   return { rpID: host.split(':')[0], origin: `${req.protocol}://${host}` };
 }
-app.post('/account/passkey/options', requireLogin, async (req, res) => {
+app.post('/account/passkey/options', requireLogin, authRateLimit, async (req, res) => {
   const user = res.locals.user;
   const { rows: existing } = await pool.query('SELECT id, transports FROM webauthn_credentials WHERE user_id = $1', [user.id]);
   const options = await generateRegistrationOptions({
@@ -926,7 +945,7 @@ app.post('/account/passkey/options', requireLogin, async (req, res) => {
   req.session.passkeyChallenge = options.challenge;
   res.json(options);
 });
-app.post('/account/passkey/verify', requireLogin, async (req, res) => {
+app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res) => {
   try {
     const verification = await verifyRegistrationResponse({
       response: req.body,
@@ -938,7 +957,7 @@ app.post('/account/passkey/verify', requireLogin, async (req, res) => {
     const cred = verification.registrationInfo.credential;
     await pool.query(
       `INSERT INTO webauthn_credentials (id, user_id, public_key, counter, transports)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET counter = EXCLUDED.counter`,
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, public_key = EXCLUDED.public_key, counter = EXCLUDED.counter`,
       [cred.id, res.locals.user.id, Buffer.from(cred.publicKey).toString('base64url'), cred.counter,
        (req.body.response && req.body.response.transports ? req.body.response.transports.join(',') : '')]);
     delete req.session.passkeyChallenge;
@@ -951,12 +970,12 @@ app.post('/account/passkey/remove', requireLogin, async (req, res) => {
   await pool.query('DELETE FROM webauthn_credentials WHERE user_id = $1', [res.locals.user.id]);
   res.redirect('/account?saved=passkey-removed');
 });
-app.post('/login/passkey/options', async (req, res) => {
+app.post('/login/passkey/options', authRateLimit, async (req, res) => {
   const options = await generateAuthenticationOptions({ rpID: rpInfo(req).rpID, userVerification: 'preferred' });
   req.session.passkeyChallenge = options.challenge;
   res.json(options);
 });
-app.post('/login/passkey/verify', async (req, res) => {
+app.post('/login/passkey/verify', authRateLimit, async (req, res) => {
   try {
     const { rows } = await pool.query('SELECT * FROM webauthn_credentials WHERE id = $1', [String(req.body.id || '')]);
     const cred = rows[0];
@@ -983,6 +1002,7 @@ app.post('/login/passkey/verify', async (req, res) => {
     await loginUser(req, user);
     res.json({ ok: true });
   } catch (e) {
+    delete req.session.passkeyChallenge;
     res.status(400).json({ error: 'Face login failed. Try again or use your password.' });
   }
 });
@@ -1115,8 +1135,8 @@ app.post('/account/password', requireLogin, async (req, res) => {
   if (!(await bcrypt.compare(current, account.password_hash))) {
     return renderAccount(req, res, { error: 'Your current password is not correct.' });
   }
-  if (next.length < 6) {
-    return renderAccount(req, res, { error: 'New password must be at least 6 characters.' });
+  if (next.length < 8) {
+    return renderAccount(req, res, { error: 'New password must be at least 8 characters.' });
   }
   if (next !== confirm) {
     return renderAccount(req, res, { error: 'The two new passwords do not match.' });
@@ -1186,6 +1206,7 @@ app.get('/', async (req, res) => {
     const top = await pool.query(
       `SELECT p.*, COALESCE(SUM(oi.qty), 0) AS sold
        FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id
+       AND oi.order_id IN (SELECT id FROM orders WHERE status <> 'cancelled')
        GROUP BY p.id ORDER BY sold DESC, p.created_at DESC LIMIT 4`);
     topProducts = top.rows;
     if (req.session && req.session.userId) {
@@ -1289,19 +1310,32 @@ app.post('/cart/update', async (req, res) => {
 });
 
 app.post('/checkout', requireLogin, async (req, res) => {
+  if (req.session.checkingOut) return res.redirect('/cart');
   const cart = await cartDetail(req);
   if (!cart.lines.length) return res.redirect('/cart');
+  req.session.checkingOut = true;
+  const savedCart = req.session.cart;
+  req.session.cart = [];
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Aggregate per product (same product can be several cart lines) and
+    // re-read current prices inside the transaction.
+    const wanted = new Map();
+    for (const line of cart.lines) wanted.set(line.id, (wanted.get(line.id) || 0) + line.qty);
+    const fresh = new Map();
+    for (const [pid, qty] of wanted) {
+      const { rows } = await client.query(
+        'SELECT stock, price_cents, name FROM products WHERE id = $1 FOR UPDATE', [pid]
+      );
+      if (!rows.length || rows[0].stock < qty) {
+        throw new Error(`Not enough stock for ${rows.length ? rows[0].name : 'an item in your cart'}.`);
+      }
+      fresh.set(pid, rows[0]);
+    }
     let total = 0;
     for (const line of cart.lines) {
-      const { rows } = await client.query(
-        'SELECT stock FROM products WHERE id = $1 FOR UPDATE', [line.id]
-      );
-      if (!rows.length || rows[0].stock < line.qty) {
-        throw new Error(`Not enough stock for ${line.name}.`);
-      }
+      line.price_cents = fresh.get(line.id).price_cents;
       total += line.price_cents * line.qty;
     }
     const { rows: orderRows } = await client.query(
@@ -1318,6 +1352,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
     }
     await client.query('COMMIT');
     req.session.cart = [];
+    delete req.session.checkingOut;
     // Orders are auto-accepted: tell the customer, and alert staff.
     notifyUsers(req, [res.locals.user.id],
       `Order #${orderId} accepted`,
@@ -1329,7 +1364,9 @@ app.post('/checkout', requireLogin, async (req, res) => {
       '/admin/orders')).catch(() => {});
     res.redirect(`/orders/${orderId}?placed=1`);
   } catch (e) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
+    req.session.cart = savedCart;
+    delete req.session.checkingOut;
     res.redirect('/cart?error=' + encodeURIComponent(e.message));
   } finally {
     client.release();
@@ -1387,17 +1424,23 @@ app.post('/orders/:id/pay', requireLogin, async (req, res) => {
   const order = await loadOrderForPayment(req, res);
   if (!order) return;
   if (order.payment_status === 'paid') return res.redirect(`/orders/${order.id}`);
+  if (order.payment_status === 'refunded' || order.payment_status === 'refund_pending') {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('This order was refunded, so it cannot be paid again. Place a new order instead.'));
+  }
+  if (!order.total_cents || order.total_cents <= 0) {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('This order has no amount to pay.'));
+  }
   if (order.status === 'cancelled') {
     return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('This order was cancelled, so it cannot be paid.'));
   }
   if (!paystack.isConfigured()) {
     return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Payments are not set up yet. The shop owner needs to add the Paystack secret key (see README).'));
   }
-  const reference = order.paystack_reference || `barre74-${order.id}-${Date.now()}`;
+  const reference = `barre74-${order.id}-${Date.now()}`; // fresh reference per attempt
   const callbackUrl = `${req.protocol}://${req.get('host')}/payment/callback`;
   await pool.query('UPDATE orders SET paystack_reference = $1 WHERE id = $2', [reference, order.id]);
   const init = await paystack.initializeTransaction({
-    email: res.locals.user.email,
+    email: (await pool.query('SELECT email FROM users WHERE id = $1', [order.user_id])).rows[0]?.email || res.locals.user.email,
     amountPesewas: order.total_cents,
     reference,
     callbackUrl,
@@ -1437,7 +1480,7 @@ app.get('/payment/callback', requireLogin, async (req, res) => {
 // ---- host dashboard ------------------------------------------------------
 app.get('/dashboard', requireStaff, async (req, res) => {
   const [rev, counts, payments, lowStock, openTickets, recent] = await Promise.all([
-    pool.query("SELECT COALESCE(SUM(total_cents),0)::int AS total FROM orders WHERE status IN ('accepted','completed')"),
+    pool.query("SELECT COALESCE(SUM(total_cents),0)::int AS total FROM orders WHERE status IN ('accepted','completed') AND payment_status = 'paid'"),
     pool.query(`SELECT
         COUNT(*) FILTER (WHERE status='pending')::int AS pending,
         COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
@@ -1505,7 +1548,7 @@ app.get('/admin/reports/orders.csv', requireAdmin, async (req, res) => {
     `SELECT o.id, o.created_at, o.customer_name, o.status, o.payment_status,
             o.total_cents, u.email, u.phone
      FROM orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.id`);
-  const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const esc = (v) => '"' + String(v == null ? '' : v).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""') + '"';
   const csv = ['Order,Date,Customer,Status,Payment,Total (GHS),Email,Phone']
     .concat(rows.map((r) => [r.id, new Date(r.created_at).toISOString(), r.customer_name,
       r.status, r.payment_status, (r.total_cents / 100).toFixed(2), r.email, r.phone].map(esc).join(',')))
@@ -1646,7 +1689,7 @@ app.post('/admin/orders/:id/refund', requireAdmin, async (req, res) => {
   }
   // Claim the refund atomically so a double-click cannot refund twice.
   const claim = await pool.query(
-    "UPDATE orders SET payment_status = 'refunded' WHERE id = $1 AND payment_status = 'paid'",
+    "UPDATE orders SET payment_status = 'refund_pending' WHERE id = $1 AND payment_status = 'paid'",
     [order.id]
   );
   if (!claim.rowCount) {
@@ -1654,8 +1697,11 @@ app.post('/admin/orders/:id/refund', requireAdmin, async (req, res) => {
   }
   const result = await paystack.refundTransaction(order.paystack_reference, order.total_cents);
   if (!result.ok || result.status === 'failed') {
-    await pool.query("UPDATE orders SET payment_status = 'paid' WHERE id = $1 AND payment_status = 'refunded'", [order.id]);
+    await pool.query("UPDATE orders SET payment_status = 'paid' WHERE id = $1 AND payment_status = 'refund_pending'", [order.id]);
     return res.redirect('/admin/orders?notice=' + encodeURIComponent('Refund failed: ' + (result.error || 'Paystack reported the refund as failed.')));
+  }
+  if (result.status === 'processed' || result.status === 'success') {
+    await pool.query("UPDATE orders SET payment_status = 'refunded' WHERE id = $1 AND payment_status = 'refund_pending'", [order.id]);
   }
   res.redirect('/admin/orders?notice=' + encodeURIComponent(`Refund sent for order #${order.id} (Paystack status: ${result.status}).`));
 });
@@ -1705,7 +1751,9 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
 });
 
 app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, res) => {
-  const { name, description, price, stock, low_stock_threshold, image_url } = req.body;
+  const { description, price, stock, low_stock_threshold, image_url } = req.body;
+  const name = typeof req.body.name === 'string' ? req.body.name : '';
+  if (!name.trim()) return res.status(400).send('Product name is required. <a href="/admin/inventory">Back to inventory</a>');
   const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
   const oldImage = rows[0] ? rows[0].image_url : '';
   const files = (req.files && req.files.image_file) || [];
@@ -1977,6 +2025,9 @@ app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req,
     if (isStaff && ticket.status === 'open') {
       await pool.query("UPDATE tickets SET status = 'in_progress' WHERE id = $1", [ticket.id]);
     }
+    if (!isStaff && ticket.status === 'closed') {
+      await pool.query("UPDATE tickets SET status = 'open' WHERE id = $1", [ticket.id]);
+    }
     if (isStaff) {
       // Agent/admin replied -> notify the customer.
       if (ticket.user_id && ticket.user_id !== res.locals.user.id) {
@@ -2162,8 +2213,15 @@ app.post('/support/:id/draft', requireStaff, async (req, res) => {
 });
 
 // ---- AI assistant (rule-based, no external key) ------------------------------
-app.post('/api/assistant', async (req, res) => {
-  const message = String(req.body.message || '');
+const assistantHits = new Map();
+function assistantRateLimit(req, res, next) {
+  const now = Date.now(); const key = req.ip || 'unknown';
+  const hits = (assistantHits.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+  if (hits.length >= 120) return res.status(429).json({ name: 'Aduako', reply: 'Too many messages — please wait a few minutes.' });
+  hits.push(now); assistantHits.set(key, hits); next();
+}
+app.post('/api/assistant', assistantRateLimit, async (req, res) => {
+  const message = String(req.body.message || '').slice(0, 1000);
   // Human handoff: Aduako automatically connects the customer to an online
   // admin/agent (or notifies the whole team if nobody is online).
   if (/human|agent|admin|real person|talk to someone|speak to someone|customer service/i.test(message)) {
@@ -2179,6 +2237,7 @@ app.post('/api/assistant', async (req, res) => {
        WHERE user_id = $1 AND status IN ('open', 'in_progress')
        ORDER BY created_at DESC LIMIT 1`, [res.locals.user.id]);
     let ticketId = open.length ? open[0].id : null;
+    const isNewTicket = !ticketId;
     let assigneeId = open.length ? open[0].assignee_id : null;
     const online = onlineStaff();
     // Pick the online admin/agent with the fewest open assigned tickets.
@@ -2207,7 +2266,7 @@ app.post('/api/assistant', async (req, res) => {
       assigneeId = chosen.id;
     }
     const targets = chosen ? [chosen.id] : await staffIds(res.locals.user.id);
-    notifyUsers(req, targets,
+    if (isNewTicket) notifyUsers(req, targets,
       `Live chat: ${res.locals.user.name} wants a human`,
       `Aduako connected ${res.locals.user.name} to you in ticket #${ticketId}. They are waiting in the chat room.`,
       `/support/${ticketId}`);
@@ -2237,7 +2296,7 @@ app.use((err, req, res, next) => {
     return res.status(400).send('That file is too large (10MB max). Please go back and try a smaller photo or file.');
   }
   if (err && err.name === 'MulterError') {
-    return res.status(400).send('Upload problem: ' + err.message + '. Please go back and try again.');
+    return res.status(400).send('Upload problem. Please go back and try again.');
   }
   console.error(err);
   res.status(500);
