@@ -1,6 +1,7 @@
 <%- include('partials/header') %>
 <a class="back-link" href="/">&larr; Back to shop</a>
 <% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
+<% if (error === 'choose-option') { %><p class="alert">Please choose an option first — pick exactly the one you want.</p><% } %>
 <section class="product-detail">
   <div>
     <div class="product-media">
@@ -19,6 +20,10 @@
         document.querySelectorAll('.gallery-thumbs .thumb').forEach(function (btn) {
           btn.addEventListener('click', function () {
             if (main) main.src = btn.getAttribute('data-full');
+            var sel = document.getElementById('selectedImage');
+            if (sel) sel.value = btn.getAttribute('data-full');
+            var note = document.getElementById('selectedPhotoNote');
+            if (note) note.textContent = 'Selected photo ' + (Array.prototype.indexOf.call(document.querySelectorAll('.gallery-thumbs .thumb'), btn) + 1) + ' — this exact photo goes to your cart.';
             document.querySelectorAll('.gallery-thumbs .thumb').forEach(function (b) { b.classList.remove('active'); });
             btn.classList.add('active');
           });
@@ -39,6 +44,18 @@
     <% if (product.stock > 0) { %>
       <form method="POST" action="/cart/add" class="buy-box">
         <input type="hidden" name="productId" value="<%= product.id %>">
+        <input type="hidden" name="image" id="selectedImage" value="<%= product.image_url || '' %>">
+        <% var opts = String(product.options || '').split(',').map(function(o){return o.trim();}).filter(Boolean); %>
+        <% if (opts.length) { %>
+        <div class="row">
+          <label for="option">Choose your option</label>
+          <select id="option" name="option" required>
+            <option value="">Select…</option>
+            <% opts.forEach(function(o) { %><option value="<%= o %>"><%= o %></option><% }) %>
+          </select>
+        </div>
+        <% } %>
+        <p class="muted" id="selectedPhotoNote"></p>
         <div class="row">
           <label for="qty">Quantity</label>
           <input id="qty" type="number" name="qty" value="1" min="1" max="<%= product.stock %>">
