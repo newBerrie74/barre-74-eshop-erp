@@ -426,3 +426,45 @@ html[data-theme="dark"] .recent-order { background: #1d232e; border-color: #2e34
 .shipping-fields legend { font-weight: 800; padding: 0 .4rem; }
 .shipping-fields label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; font-size: .94rem; text-align: left; }
 html[data-theme="dark"] .shipping-fields { border-color: #2e343d; }
+
+/* ===== UI/UX fixes round 2 (2026-12-16) ===== */
+/* Category chips always visible */
+.category-chips a { background: #ffffff !important; color: #14171c !important; border: 1px solid #d9d4c2 !important; }
+.category-chips a.active { background: #14171c !important; color: #d4af37 !important; border-color: #14171c !important; }
+html[data-theme="dark"] .category-chips a { background: #232a35 !important; color: #f2f4f7 !important; border-color: #3a424f !important; }
+html[data-theme="dark"] .category-chips a.active { background: #d4af37 !important; color: #14171c !important; }
+/* Compact mobile header */
+@media (max-width: 680px) {
+  .topbar { flex-wrap: nowrap !important; gap: .45rem !important; }
+  .brand { font-size: .95rem !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { gap: .35rem !important; flex-wrap: nowrap !important; }
+  .topbar-right .btn { padding: .45rem .7rem !important; min-height: 40px !important; font-size: .88rem; white-space: nowrap; }
+  .theme-btn, .menu-btn { min-height: 40px !important; padding: .4rem .6rem !important; }
+}
+/* Hero readability */
+.hero-modern .hero-copy { position: relative; z-index: 2; }
+.hero-modern h1, .hero-modern p, .hero-eyebrow { text-shadow: 0 2px 14px rgba(0,0,0,.55); }
+.hero-modern p { color: #eef1f6 !important; }
+/* Search row aligned */
+.searchbar { align-items: stretch; }
+.searchbar input, .searchbar .btn { height: 54px; min-height: 54px; }
+.searchbar input::placeholder { color: #6b7280; opacity: 1; }
+/* Cards: buttons and prices fit */
+.card .btn { white-space: nowrap; font-size: .92rem; padding-inline: .8rem; }
+.card-body { padding: 1rem !important; }
+.price { overflow-wrap: anywhere; }
+/* Back link contrast */
+.back-link { color: #7a5c00 !important; font-weight: 700; }
+html[data-theme="dark"] .back-link { color: #e8c766 !important; }
+/* Product quantity aligns with buttons */
+.buy-box input[type="number"] { width: 100% !important; min-height: 52px; }
+/* Cart item layout */
+.cart-item { align-items: flex-start !important; }
+.cart-item-total { margin-left: auto; padding-left: .6rem; }
+@media (max-width: 680px) {
+  .cart-item-total { width: 100%; text-align: right; }
+  .aduako-fab { padding: .65rem 1rem !important; font-size: .92rem !important; }
+  .footer-inner { gap: .9rem !important; }
+  .footer { padding-top: 1.4rem !important; }
+}
+.footer a { margin: .15rem 0 !important; }
