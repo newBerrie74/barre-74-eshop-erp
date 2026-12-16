@@ -164,6 +164,25 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
 });
 
 app.use(express.json({ limit: '100kb' }));
+// Support attachments under /uploads are private: only the ticket owner or
+// staff may fetch them. Product photos/avatars in the same folder stay public.
+app.get('/uploads/:file', async (req, res, next) => {
+  try {
+    const url = '/uploads/' + req.params.file;
+    const { rows } = await pool.query(
+      `SELECT t.user_id FROM ticket_attachments a
+       JOIN ticket_messages m ON m.id = a.message_id
+       JOIN tickets t ON t.id = m.ticket_id
+       WHERE a.url = $1 LIMIT 1`, [url]);
+    if (!rows.length) return next();
+    const uid = req.session && req.session.userId;
+    if (!uid) return res.status(403).send('Login required.');
+    if (rows[0].user_id === uid) return next();
+    const { rows: me } = await pool.query('SELECT role FROM users WHERE id = $1', [uid]);
+    if (me.length && (me[0].role === 'admin' || me[0].role === 'agent')) return next();
+    return res.status(403).send('Not your attachment.');
+  } catch (e) { return next(); }
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Product photo uploads: files picked on the admin's phone or laptop are
@@ -1641,7 +1660,7 @@ app.get('/admin/orders', requireStaff, async (req, res) => {
   res.render('admin-orders', { orders, filter: req.query.status || 'all', notice: req.query.notice || '' });
 });
 
-app.post('/admin/orders/:id/status', requireStaff, async (req, res) => {
+app.post('/admin/orders/:id/status', requireAdmin, async (req, res) => {
   const { status } = req.body;
   if (!['pending', 'accepted', 'completed', 'cancelled'].includes(status)) {
     return res.redirect('/admin/orders');
@@ -1676,14 +1695,14 @@ app.post('/admin/orders/:id/status', requireStaff, async (req, res) => {
 });
 
 // Edit an order: customer name, status, and item quantities (stock adjusted by delta).
-app.get('/admin/orders/:id/edit', requireStaff, async (req, res) => {
+app.get('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
   if (!rows.length) return res.status(404).send('Order not found.');
   const { rows: items } = await pool.query('SELECT * FROM order_items WHERE order_id = $1', [rows[0].id]);
   res.render('order-edit', { order: rows[0], items, error: null });
 });
 
-app.post('/admin/orders/:id/edit', requireStaff, async (req, res) => {
+app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
