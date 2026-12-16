@@ -281,14 +281,40 @@ function handleAttachmentUpload(req, res, next) {
     if (err) {
       for (const f of req.files || []) fs.unlink(f.path, () => {});
       return res.status(400).send(
-        `Attachment upload failed: ${err.message} <a href="/support">Back to support</a>`
+        `Attachment upload failed. Attachments must be JPG, PNG, WebP, GIF, PDF, Word, Excel, TXT or ZIP files up to 10MB. <a href="/support">Back to support</a>`
       );
     }
     next();
   });
 }
+function attachmentContentOk(filePath, ext) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(16);
+    const n = fs.readSync(fd, buf, 0, 16, 0);
+    fs.closeSync(fd);
+    const head = buf.subarray(0, n);
+    const starts = (bytes) => bytes.every((b, i) => head[i] === b);
+    switch (ext) {
+      case '.jpg': case '.jpeg': return starts([0xff, 0xd8, 0xff]);
+      case '.png': return starts([0x89, 0x50, 0x4e, 0x47]);
+      case '.gif': return head.toString('ascii', 0, 4) === 'GIF8';
+      case '.webp': return head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WEBP';
+      case '.pdf': return head.toString('ascii', 0, 4) === '%PDF';
+      case '.zip': case '.docx': case '.xlsx': return starts([0x50, 0x4b, 0x03, 0x04]);
+      case '.doc': case '.xls': return starts([0xd0, 0xcf, 0x11, 0xe0]);
+      case '.txt': return !head.includes(0);
+      default: return false;
+    }
+  } catch (e) { return false; }
+}
 async function storeAttachments(messageId, files) {
   for (const file of files || []) {
+    const sniffExt = path.extname(file.originalname || '').toLowerCase();
+    if (!attachmentContentOk(file.path, sniffExt)) {
+      fs.unlink(file.path, () => {});
+      return { ok: false, error: 'That attachment file does not match its file type. Please send the original file.' };
+    }
     const ext = path.extname(file.originalname || '').toLowerCase();
     const isImage = (ATTACHMENT_TYPES[ext] || '').startsWith('image/');
     let url = '';
@@ -323,8 +349,15 @@ async function productImages(productId) {
   );
   return rows;
 }
-function removePhoto(imageUrl) {
+async function removePhoto(imageUrl) {
   if (!imageUrl) return;
+  try {
+    const { rows } = await pool.query(
+      `SELECT (SELECT COUNT(*) FROM products WHERE image_url = $1) +
+              (SELECT COUNT(*) FROM product_images WHERE image_url = $1) +
+              (SELECT COUNT(*) FROM users WHERE avatar_url = $1) AS n`, [imageUrl]);
+    if (Number(rows[0].n) > 1) return; // shared with another product/user
+  } catch (e) { /* fall through to delete */ }
   if (cloudinary.isCloudinaryUrl(imageUrl)) {
     cloudinary.deleteByUrl(imageUrl).catch(() => {});
     return;
@@ -411,9 +444,10 @@ app.use(async (req, res, next) => {
 
 // Analytics: count shop page views (not admin, API, or assets).
 app.use((req, res, next) => {
-  if (req.method === 'GET' && !req.path.startsWith('/admin') &&
-      !req.path.startsWith('/api') && !req.path.includes('.')) {
+  const skipView = ['/admin', '/api', '/login', '/register', '/cart', '/checkout', '/account', '/support', '/orders', '/forgot-password', '/verify', '/notifications'];
+  if (req.method === 'GET' && !skipView.some((p) => req.path.startsWith(p)) && !req.path.includes('.')) {
     pool.query('INSERT INTO page_views (path) VALUES ($1)', [req.path.slice(0, 200)]).catch(() => {});
+    if (Math.random() < 0.01) pool.query("DELETE FROM page_views WHERE created_at < now() - INTERVAL '90 days'").catch(() => {});
   }
   next();
 });
@@ -1748,8 +1782,9 @@ app.post('/admin/orders/:id/refund', requireAdmin, async (req, res) => {
 
 // ---- inventory (admin) ----------------------------------------------------
 app.get('/admin/inventory', requireAdmin, async (req, res) => {
-  const { rows: products } = await pool.query('SELECT * FROM products ORDER BY name');
-  for (const p of products) p.images = await productImages(p.id);
+  const { rows: products } = await pool.query('SELECT * FROM products ORDER BY name LIMIT 500');
+  const { rows: allImages } = await pool.query('SELECT id, product_id, image_url FROM product_images ORDER BY position ASC, id ASC');
+  for (const p of products) p.images = allImages.filter((i) => i.product_id === p.id);
   res.render('inventory', { products });
 });
 
@@ -2135,6 +2170,7 @@ app.get('/support/:id/typing', requireLogin, async (req, res) => {
       if (info.expires < now) { perTicket.delete(userId); continue; }
       if (userId !== res.locals.user.id) typers.push({ name: info.name, role: info.role });
     }
+    if (!perTicket.size) typingState.delete(ticket.id);
   }
   res.json({ typing: typers });
 });
@@ -2237,6 +2273,12 @@ app.get('/support/:id/messages', requireLogin, async (req, res) => {
      FROM ticket_messages m LEFT JOIN users u ON u.id = m.user_id
      WHERE m.ticket_id = $1 AND m.id > $2 ORDER BY m.id`,
     [ticket.id, after]);
+  if (rows.length) {
+    const { rows: atts } = await pool.query(
+      'SELECT message_id, url, file_name, mime_type FROM ticket_attachments WHERE message_id = ANY($1)',
+      [rows.map((r) => r.id)]);
+    for (const m of rows) m.attachments = atts.filter((a) => a.message_id === m.id);
+  }
   res.json({ messages: rows, me: res.locals.user.id });
 });
 
