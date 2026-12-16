@@ -29,6 +29,7 @@
       <% } }) %>
     </select>
   </label>
+  <label>Options customers choose from (optional, comma separated — e.g. Red, Blue, Large) <input type="text" name="options" placeholder="Red, Blue, Large"></label>
   <label>Price (<%= settings.currency %>) <input type="number" name="price" step="0.01" min="0" required></label>
   <label>Stock <input type="number" name="stock" min="0" value="0"></label>
   <label>Low-stock warning at <input type="number" name="low_stock_threshold" min="0" value="5"></label>
@@ -56,6 +57,7 @@
             <form method="POST" action="/admin/inventory/<%= p.id %>/edit" class="form" enctype="multipart/form-data">
               <label>Name <input type="text" name="name" value="<%= p.name %>" required></label>
               <label>Description <input type="text" name="description" value="<%= p.description %>"></label>
+              <label>Options customers choose from (comma separated) <input type="text" name="options" value="<%= p.options || '' %>" placeholder="Red, Blue, Large"></label>
               <label>Category
                 <select name="category">
                   <option value="">No category</option>
