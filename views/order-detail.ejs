@@ -10,7 +10,7 @@
   <thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th></tr></thead>
   <tbody>
     <% items.forEach(function(item) { %>
-      <tr><td><%= item.name %></td><td><%= money(item.price_cents) %></td><td><%= item.qty %></td><td><%= money(item.price_cents * item.qty) %></td></tr>
+      <tr><td><% if (item.image_url) { %><img src="<%= item.image_url %>" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle;margin-right:.5rem"><% } %><%= item.name %><% if (item.selected_option) { %><br><span class="muted">Selected: <strong><%= item.selected_option %></strong></span><% } %></td><td><%= money(item.price_cents) %></td><td><%= item.qty %></td><td><%= money(item.price_cents * item.qty) %></td></tr>
     <% }) %>
   </tbody>
 </table>
