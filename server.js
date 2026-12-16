@@ -403,7 +403,7 @@ app.use((req, res, next) => {
 // ---- helpers -------------------------------------------------------------
 app.use(async (req, res, next) => {
   res.locals.settings = await getSettings().catch(() => ({
-    shop_name: 'Barre 74 E-Shop', tagline: '', currency: 'CAD',
+    shop_name: 'Barre 74 E-Shop', tagline: '', currency: 'GHS',
     accent_color: '#6d28d9', announcement: '', default_mode: 'auto',
   }));
   res.locals.categories = CATEGORIES;
@@ -426,7 +426,7 @@ app.use(async (req, res, next) => {
   // morning/afternoon/evening from the visitor's own device clock.
   res.locals.greet = req.session.greet || null;
   delete req.session.greet;
-  res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'CAD');
+  res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'GHS');
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   // Cart item count for the header badge (no database hit: the cart lives
   // in the session).
@@ -1241,7 +1241,7 @@ app.get('/', async (req, res) => {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { rows: products } = await pool.query(
-    `SELECT * FROM products ${where} ORDER BY created_at DESC`, params
+    `SELECT * FROM products ${where} ORDER BY created_at DESC LIMIT 500`, params
   );
   const cart = await cartDetail(req);
   let topProducts = [];
@@ -1450,7 +1450,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
 // ---- my orders -----------------------------------------------------------
 app.get('/orders', requireLogin, async (req, res) => {
   const { rows: orders } = await pool.query(
-    'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC', [res.locals.user.id]
+    'SELECT * FROM orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200', [res.locals.user.id]
   );
   res.render('my-orders', { orders });
 });
@@ -1635,7 +1635,7 @@ app.get('/admin/reports/orders.csv', requireAdmin, async (req, res) => {
 app.get('/admin/orders', requireStaff, async (req, res) => {
   const { rows: orders } = await pool.query(
     `SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
-     FROM orders o ORDER BY o.created_at DESC`
+     FROM orders o ORDER BY o.created_at DESC LIMIT 300`
   );
   res.render('admin-orders', { orders, filter: req.query.status || 'all', notice: req.query.notice || '' });
 });
@@ -1905,7 +1905,7 @@ app.get('/admin/users', requireAdmin, async (req, res) => {
     `SELECT id, name, first_name, middle_name, last_name, date_of_birth,
             email, phone, role, status, avatar_url, created_at,
             email_verified, phone_verified
-     FROM users ORDER BY created_at DESC`
+     FROM users ORDER BY created_at DESC LIMIT 500`
   );
   res.render('users', { users, error: req.query.error || null, notice: req.query.notice || null });
 });
@@ -1956,7 +1956,7 @@ app.post('/admin/settings', requireAdmin, async (req, res) => {
   await setSettings({
     shop_name: req.body.shop_name || 'Barre 74 E-Shop',
     tagline: req.body.tagline || '',
-    currency: (req.body.currency || 'CAD').toUpperCase().slice(0, 3),
+    currency: paystack.isConfigured() ? 'GHS' : (req.body.currency || 'GHS').toUpperCase().slice(0, 3),
     accent_color: req.body.accent_color || '#6d28d9',
     announcement: req.body.announcement || '',
     default_mode: ['auto', 'light', 'dark'].includes(req.body.default_mode)
@@ -2028,8 +2028,8 @@ app.get('/support', requireLogin, async (req, res) => {
   const { rows: tickets } = isStaff
     ? await pool.query(`SELECT t.*, u.name AS customer_name, a.name AS assignee_name
         FROM tickets t LEFT JOIN users u ON u.id = t.user_id LEFT JOIN users a ON a.id = t.assignee_id
-        ORDER BY t.created_at DESC`)
-    : await pool.query('SELECT * FROM tickets WHERE user_id = $1 ORDER BY created_at DESC', [res.locals.user.id]);
+        ORDER BY t.created_at DESC LIMIT 300`)
+    : await pool.query('SELECT * FROM tickets WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200', [res.locals.user.id]);
   res.render('tickets', { tickets, isStaff });
 });
 
@@ -2260,6 +2260,7 @@ app.get('/support/:id/presence', requireLogin, async (req, res) => {
       if (info.expires < now) { perTicket.delete(userId); continue; }
       online.push({ id: userId, name: info.name, role: info.role, me: userId === res.locals.user.id });
     }
+    if (!perTicket.size) presenceState.delete(ticket.id);
   }
   res.json({ online, customerId: ticket.user_id, assigneeId: ticket.assignee_id });
 });
