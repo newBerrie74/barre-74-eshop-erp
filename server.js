@@ -2099,7 +2099,7 @@ app.get('/support/:id', requireLogin, async (req, res) => {
      JOIN ticket_messages m ON m.id = a.message_id
      WHERE m.ticket_id = $1 ORDER BY a.id`, [ticket.id]
   );
-  for (const m of messages) m.attachments = attachments.filter((a) => a.message_id === m.id);
+  for (const m of messages) m.attachments = attachments.filter((a) => a.message_id === m.id).map((a) => ({ ...a, url: '/support/attachments/' + a.id }));
   res.render('ticket-detail', { ticket, messages, staff, isStaff, draft: null });
 });
 
@@ -2285,6 +2285,33 @@ app.get('/support/:id/presence', requireLogin, async (req, res) => {
   res.json({ online, customerId: ticket.user_id, assigneeId: ticket.assignee_id });
 });
 // Live messages: poll for new messages without refreshing the page.
+// Private attachment download: only the ticket owner or staff. The stored
+// Cloudinary/local URL is never exposed to the browser.
+app.get('/support/attachments/:attId', requireLogin, async (req, res) => {
+  const attId = parseInt(req.params.attId, 10);
+  if (!attId) return res.status(404).send('Not found.');
+  const { rows } = await pool.query(
+    `SELECT a.url, a.file_name, a.mime_type, t.user_id FROM ticket_attachments a
+     JOIN ticket_messages m ON m.id = a.message_id
+     JOIN tickets t ON t.id = m.ticket_id
+     WHERE a.id = $1`, [attId]);
+  const att = rows[0];
+  if (!att) return res.status(404).send('Not found.');
+  const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
+  if (!isStaff && att.user_id !== res.locals.user.id) return res.status(403).send('Not your attachment.');
+  res.set('Content-Type', att.mime_type || 'application/octet-stream');
+  res.set('Content-Disposition', 'inline; filename="' + String(att.file_name || 'attachment').replace(/["\\]/g, '') + '"');
+  res.set('Cache-Control', 'private, no-store');
+  if (att.url.startsWith('/uploads/')) {
+    return res.sendFile(path.join(__dirname, 'public', att.url));
+  }
+  try {
+    const upstream = await fetch(att.url, { signal: AbortSignal.timeout(20000) });
+    if (!upstream.ok) return res.status(502).send('Could not fetch attachment.');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (e) { return res.status(502).send('Could not fetch attachment.'); }
+});
 app.get('/support/:id/messages', requireLogin, async (req, res) => {
   const ticket = await loadTicketForUser(req, res);
   if (!ticket) return;
@@ -2296,9 +2323,9 @@ app.get('/support/:id/messages', requireLogin, async (req, res) => {
     [ticket.id, after]);
   if (rows.length) {
     const { rows: atts } = await pool.query(
-      'SELECT message_id, url, file_name, mime_type FROM ticket_attachments WHERE message_id = ANY($1)',
+      'SELECT id, message_id, file_name, mime_type FROM ticket_attachments WHERE message_id = ANY($1)',
       [rows.map((r) => r.id)]);
-    for (const m of rows) m.attachments = atts.filter((a) => a.message_id === m.id);
+    for (const m of rows) m.attachments = atts.filter((a) => a.message_id === m.id).map((a) => ({ ...a, url: '/support/attachments/' + a.id }));
   }
   res.json({ messages: rows, me: res.locals.user.id });
 });
