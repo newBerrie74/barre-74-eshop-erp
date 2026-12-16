@@ -94,4 +94,15 @@
     <% }) %>
   </div>
 <% } %>
+
+<script>
+(function () {
+  try {
+    var item = { id: <%= product.id %>, name: <%- JSON.stringify(product.name) %>, price: <%- JSON.stringify(money(product.price_cents)) %>, image: <%- JSON.stringify(product.image_url || '') %> };
+    var items = JSON.parse(localStorage.getItem('nb74-recent') || '[]').filter(function (x) { return x.id !== item.id; });
+    items.unshift(item);
+    localStorage.setItem('nb74-recent', JSON.stringify(items.slice(0, 8)));
+  } catch (e) {}
+})();
+</script>
 <%- include('partials/footer') %>
