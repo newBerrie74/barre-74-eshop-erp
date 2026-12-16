@@ -420,3 +420,9 @@ html[data-theme="dark"] .chat-log { background: #10131a !important; color: #f2f4
 html[data-theme="dark"] .recent-order { background: #1d232e; border-color: #2e343d; }
 
 .badge.refund_pending { background: rgba(245,158,11,.25); }
+
+/* Ghana shipping address fields */
+.shipping-fields { border: 1px solid #e6e2d4; border-radius: 16px; padding: 1rem; margin: 0 0 1rem; display: flex; flex-direction: column; gap: .7rem; }
+.shipping-fields legend { font-weight: 800; padding: 0 .4rem; }
+.shipping-fields label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; font-size: .94rem; text-align: left; }
+html[data-theme="dark"] .shipping-fields { border-color: #2e343d; }
