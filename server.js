@@ -203,7 +203,7 @@ const upload = multer({
     destination: UPLOAD_DIR,
     filename: (req, file, cb) => {
       const ext = path.extname(file.originalname || '').toLowerCase();
-      cb(null, `tmp-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+      cb(null, `tmp-${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}${ext}`);
     },
   }),
   fileFilter: (req, file, cb) => {
@@ -248,7 +248,7 @@ async function storePhoto(file) {
     return uploaded;
   }
   const ext = path.extname(file.originalname || '').toLowerCase();
-  const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+  const filename = `${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}${ext}`;
   try {
     await fs.promises.rename(file.path, path.join(UPLOAD_DIR, filename));
     return { ok: true, url: `/uploads/${filename}` };
@@ -286,7 +286,7 @@ const attachmentUpload = multer({
     destination: UPLOAD_DIR,
     filename: (req, file, cb) => {
       const ext = path.extname(file.originalname || '').toLowerCase();
-      cb(null, `tmp-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+      cb(null, `tmp-${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}${ext}`);
     },
   }),
   fileFilter: (req, file, cb) => {
@@ -344,7 +344,7 @@ async function storeAttachments(messageId, files) {
       if (!uploaded.ok) return uploaded;
       url = uploaded.url;
     } else {
-      const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+      const filename = `${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}${ext}`;
       try {
         await fs.promises.rename(file.path, path.join(UPLOAD_DIR, filename));
         url = `/uploads/${filename}`;
@@ -1977,7 +1977,7 @@ app.post('/admin/settings', requireAdmin, async (req, res) => {
     shop_name: req.body.shop_name || 'Barre 74 E-Shop',
     tagline: req.body.tagline || '',
     currency: paystack.isConfigured() ? 'GHS' : (req.body.currency || 'GHS').toUpperCase().slice(0, 3),
-    accent_color: req.body.accent_color || '#6d28d9',
+    accent_color: /^#[0-9a-fA-F]{6}$/.test(req.body.accent_color || '') ? req.body.accent_color : '#9a7b1e',
     announcement: req.body.announcement || '',
     default_mode: ['auto', 'light', 'dark'].includes(req.body.default_mode)
       ? req.body.default_mode : 'auto',
