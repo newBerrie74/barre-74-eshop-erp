@@ -194,6 +194,14 @@ CREATE TABLE IF NOT EXISTS session (
   PRIMARY KEY (sid)
 );
 CREATE INDEX IF NOT EXISTS IDX_session_expire ON session(expire);
+CREATE TABLE IF NOT EXISTS webauthn_credentials (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  public_key TEXT NOT NULL,
+  counter BIGINT NOT NULL DEFAULT 0,
+  transports TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE INDEX IF NOT EXISTS orders_user_id_idx ON orders(user_id);
 CREATE INDEX IF NOT EXISTS orders_paystack_reference_idx ON orders(paystack_reference);
 CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items(order_id);
