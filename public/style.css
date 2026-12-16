@@ -522,3 +522,18 @@ html[data-theme="dark"] .option-pill.active { background: #d4af37; color: #14171
   .sticky-buy-info span { color: #d4af37; font-weight: 800; }
   .sticky-buy .btn { flex: none; min-height: 50px; }
 }
+
+/* Screenshot fixes: no horizontal overflow on product page */
+html, body { overflow-x: clip; }
+.product-detail, .product-detail > div, .product-info, .buy-box { min-width: 0; max-width: 100%; }
+.product-media img, #mainPhoto { max-width: 100%; width: 100%; height: auto; display: block; }
+.gallery-thumbs { max-width: 100%; overflow-x: auto; }
+.qty-row { flex-wrap: wrap; }
+.qty-total { margin-left: 0; width: 100%; text-align: right; }
+.buy-box .btn { max-width: 100%; }
+.product-info .desc, .product-info .muted { overflow-wrap: break-word; }
+@media (max-width: 680px) {
+  .topbar { gap: .35rem; }
+  .topbar-right { gap: .35rem; }
+  .topbar-right .linklike { white-space: nowrap; }
+}
