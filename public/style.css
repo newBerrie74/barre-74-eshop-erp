@@ -265,3 +265,5 @@ html[data-theme="dark"] .aduako-msg.bot { background: #2e343d; }
 .aduako-form { display: flex; gap: .5rem; padding: .8rem; border-top: 1px solid var(--hairline); }
 .aduako-form input { flex: 1; min-width: 0; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: 999px; background: var(--input-bg); color: var(--text); }
 .aduako-form button { flex: none; }
+.selected-option { color: var(--accent); font-weight: 600; margin: .25rem 0; }
+.buy-box select, .card-actions select { width: 100%; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: .7rem; background: var(--input-bg); color: var(--text); }
