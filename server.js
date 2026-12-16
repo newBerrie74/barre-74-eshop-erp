@@ -428,11 +428,13 @@ async function cartDetail(req) {
   if (!items.length) return { lines: [], total: 0 };
   const ids = items.map((i) => i.productId);
   const { rows } = await pool.query(
-    'SELECT id, name, price_cents, stock, image_url FROM products WHERE id = ANY($1)', [ids]
+    'SELECT id, name, price_cents, stock, image_url, options FROM products WHERE id = ANY($1)', [ids]
   );
   const lines = items.map((i) => {
     const p = rows.find((r) => r.id === i.productId);
-    return p ? { ...p, qty: i.qty, lineTotal: p.price_cents * i.qty } : null;
+    return p ? { ...p, qty: i.qty, option: i.option || '', rawImage: i.image || '', selectedImage: i.image || p.image_url,
+      lineKey: i.productId + '|' + (i.option || '') + '|' + (i.image || ''),
+      lineTotal: p.price_cents * i.qty } : null;
   }).filter(Boolean);
   return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0) };
 }
@@ -1112,13 +1114,31 @@ app.post('/cart/add', async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
   if (!Number.isInteger(productId)) return res.redirect('/');
   const qty = Math.max(1, parseInt(req.body.qty, 10) || 1);
-  const { rows } = await pool.query('SELECT id, stock FROM products WHERE id = $1', [productId]);
+  const { rows } = await pool.query('SELECT id, stock, options, image_url FROM products WHERE id = $1', [productId]);
   if (!rows.length) return res.redirect('/');
+  // Exactly what the customer clicked to select: the chosen option must be
+  // one of this product's options, and the chosen photo must be one of this
+  // product's photos — anything else is rejected, never silently swapped.
+  const allowedOptions = String(rows[0].options || '').split(',').map((o) => o.trim()).filter(Boolean);
+  let option = String(req.body.option || '').trim();
+  if (allowedOptions.length && !allowedOptions.includes(option)) {
+    return res.redirect(`/products/${productId}?error=choose-option`);
+  }
+  if (!allowedOptions.length) option = '';
+  let image = String(req.body.image || '').trim();
+  if (image) {
+    const { rows: imgs } = await pool.query(
+      'SELECT image_url FROM product_images WHERE product_id = $1', [productId]);
+    const allowedImages = [rows[0].image_url, ...imgs.map((r) => r.image_url)].filter(Boolean);
+    if (!allowedImages.includes(image)) image = '';
+  }
   req.session.cart = cartItems(req);
-  const line = req.session.cart.find((i) => i.productId === productId);
-  const wanted = (line ? line.qty : 0) + qty;
-  if (wanted > rows[0].stock) return res.redirect('/?error=not-enough-stock');
-  if (line) line.qty = wanted; else req.session.cart.push({ productId, qty });
+  const line = req.session.cart.find((i) => i.productId === productId
+    && (i.option || '') === option && (i.image || '') === image);
+  const sameProductQty = req.session.cart
+    .filter((i) => i.productId === productId).reduce((n, i) => n + i.qty, 0);
+  if (sameProductQty + qty > rows[0].stock) return res.redirect('/?error=not-enough-stock');
+  if (line) line.qty += qty; else req.session.cart.push({ productId, qty, option, image });
   res.redirect('/cart');
 });
 
@@ -1127,9 +1147,13 @@ app.get('/cart', async (req, res) => {
   res.render('cart', { cart, error: req.query.error || null });
 });
 
+function sameLine(i, req) {
+  return i.productId === parseInt(req.body.productId, 10)
+    && (i.option || '') === String(req.body.option || '')
+    && (i.image || '') === String(req.body.image || '');
+}
 app.post('/cart/remove', (req, res) => {
-  const productId = parseInt(req.body.productId, 10);
-  req.session.cart = cartItems(req).filter((i) => i.productId !== productId);
+  req.session.cart = cartItems(req).filter((i) => !sameLine(i, req));
   res.redirect('/cart');
 });
 
@@ -1139,20 +1163,23 @@ app.post('/cart/update', async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
   const qty = parseInt(req.body.qty, 10);
   req.session.cart = cartItems(req);
-  const line = req.session.cart.find((i) => i.productId === productId);
+  const line = req.session.cart.find((i) => sameLine(i, req));
   if (!line) return res.redirect('/cart');
   if (!qty || qty <= 0) {
-    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+    req.session.cart = req.session.cart.filter((i) => !sameLine(i, req));
     return res.redirect('/cart');
   }
   const { rows } = await pool.query('SELECT stock FROM products WHERE id = $1', [productId]);
   if (!rows.length) {
-    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+    req.session.cart = req.session.cart.filter((i) => !sameLine(i, req));
     return res.redirect('/cart');
   }
-  const wanted = Math.min(qty, rows[0].stock);
+  const otherQty = req.session.cart
+    .filter((i) => i.productId === productId && !sameLine(i, req))
+    .reduce((n, i) => n + i.qty, 0);
+  const wanted = Math.min(qty, Math.max(0, rows[0].stock - otherQty));
   if (wanted <= 0) {
-    req.session.cart = req.session.cart.filter((i) => i.productId !== productId);
+    req.session.cart = req.session.cart.filter((i) => !sameLine(i, req));
   } else {
     line.qty = wanted;
   }
@@ -1182,8 +1209,8 @@ app.post('/checkout', requireLogin, async (req, res) => {
     const orderId = orderRows[0].id;
     for (const line of cart.lines) {
       await client.query(
-        'INSERT INTO order_items (order_id, product_id, name, price_cents, qty) VALUES ($1, $2, $3, $4, $5)',
-        [orderId, line.id, line.name, line.price_cents, line.qty]
+        'INSERT INTO order_items (order_id, product_id, name, price_cents, qty, selected_option, image_url) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [orderId, line.id, line.name, line.price_cents, line.qty, line.option || '', line.selectedImage || '']
       );
       await client.query('UPDATE products SET stock = stock - $1 WHERE id = $2', [line.qty, line.id]);
     }
@@ -1562,8 +1589,8 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
     );
   }
   const { rows } = await pool.query(
-    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category, subcategory) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory)]
+    'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category, subcategory, options) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
+    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim()]
   );
   const productId = rows[0].id;
   for (let i = 0; i < extras.urls.length; i++) {
@@ -1600,8 +1627,8 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   }
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
-    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8 WHERE id=$9',
-    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), req.params.id]
+    'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8, options=$9 WHERE id=$10',
+    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim(), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
