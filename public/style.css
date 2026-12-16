@@ -407,3 +407,14 @@ html[data-theme="dark"] .message.theirs, html[data-theme="dark"] .message.ai { b
 html[data-theme="dark"] .message.mine { background: #c9a227 !important; color: #1c1503 !important; }
 html[data-theme="dark"] .message.mine .muted, html[data-theme="dark"] .message.mine a { color: #5c4a08 !important; }
 html[data-theme="dark"] .chat-log { background: #10131a !important; color: #f2f4f7 !important; }
+
+/* Top products / recently viewed / recent orders */
+.home-section { margin: 1.8rem 0; }
+.recent-orders { display: flex; flex-direction: column; gap: .7rem; }
+.recent-order {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem;
+  padding: 1rem 1.15rem; border-radius: 18px; text-decoration: none; color: inherit;
+  background: #fff; border: 1px solid #eceae2; box-shadow: 0 8px 22px rgba(20,23,28,.05);
+}
+.recent-order span:first-child { flex: 1 1 220px; }
+html[data-theme="dark"] .recent-order { background: #1d232e; border-color: #2e343d; }
