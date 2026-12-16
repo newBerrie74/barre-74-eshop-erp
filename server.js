@@ -914,6 +914,7 @@ async function renderAccount(req, res, extra = {}) {
   const pk = await pool.query('SELECT COUNT(*)::int AS n FROM webauthn_credentials WHERE user_id = $1', [account.id]);
   res.render('account', {
     passkeyCount: pk.rows[0].n,
+    regions: GHANA_REGIONS,
     account,
     pendingContact: req.session.pendingContact || null,
     error: null,
@@ -966,6 +967,14 @@ app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res
     res.status(400).json({ error: 'Could not set up face login on this device.' });
   }
 });
+app.post('/account/shipping', requireLogin, async (req, res) => {
+  const shipping = parseShipping(req.body);
+  if (shipping.error) return renderAccount(req, res, { error: shipping.error });
+  await pool.query(`UPDATE users SET shipping_region=$1, shipping_town=$2, shipping_address=$3,
+                    shipping_digital_address=$4, shipping_phone=$5 WHERE id=$6`,
+    [shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone, res.locals.user.id]);
+  res.redirect('/account?saved=shipping');
+});
 app.post('/account/passkey/remove', requireLogin, async (req, res) => {
   await pool.query('DELETE FROM webauthn_credentials WHERE user_id = $1', [res.locals.user.id]);
   res.redirect('/account?saved=passkey-removed');
@@ -1014,6 +1023,7 @@ app.get('/account', requireLogin, async (req, res) => {
     contact: 'Your contact details have been updated and verified.',
     password: 'Your password has been changed.',
     'passkey-removed': 'Face login has been removed from your account.',
+    shipping: 'Your Ghana shipping address has been saved.',
   };
   await renderAccount(req, res, { notice: notices[req.query.saved] || null });
 });
@@ -1265,9 +1275,30 @@ app.post('/cart/add', async (req, res) => {
   res.redirect('/cart');
 });
 
+const GHANA_REGIONS = ['Ahafo','Ashanti','Bono','Bono East','Central','Eastern','Greater Accra','North East','Northern','Oti','Savannah','Upper East','Upper West','Volta','Western','Western North'];
+function parseShipping(body) {
+  const region = String(body.shipping_region || '').trim();
+  const town = String(body.shipping_town || '').trim().slice(0, 120);
+  const address = String(body.shipping_address || '').trim().slice(0, 300);
+  const digital = String(body.shipping_digital_address || '').trim().toUpperCase();
+  const phone = String(body.shipping_phone || '').trim().slice(0, 30);
+  if (!GHANA_REGIONS.includes(region)) return { error: 'Please choose your region in Ghana. We deliver within Ghana only.' };
+  if (!town) return { error: 'Please enter your town or city in Ghana.' };
+  if (digital && !/^[A-Z]{2}-\d{3}-\d{4}$/.test(digital)) {
+    return { error: 'Ghana digital address must look like AK-123-4567 (two letters, three numbers, four numbers).' };
+  }
+  return { region, town, address, digital, phone };
+}
 app.get('/cart', async (req, res) => {
   const cart = await cartDetail(req);
-  res.render('cart', { cart, error: req.query.error || null });
+  let savedShipping = null;
+  if (res.locals.user) {
+    const { rows } = await pool.query(
+      'SELECT shipping_region, shipping_town, shipping_address, shipping_digital_address, shipping_phone, phone FROM users WHERE id = $1',
+      [res.locals.user.id]);
+    savedShipping = rows[0] || null;
+  }
+  res.render('cart', { cart, error: req.query.error || null, regions: GHANA_REGIONS, savedShipping });
 });
 
 function sameLine(i, req) {
@@ -1311,6 +1342,8 @@ app.post('/cart/update', async (req, res) => {
 
 app.post('/checkout', requireLogin, async (req, res) => {
   if (req.session.checkingOut) return res.redirect('/cart');
+  const shipping = parseShipping(req.body);
+  if (shipping.error) return res.redirect('/cart?error=' + encodeURIComponent(shipping.error));
   const cart = await cartDetail(req);
   if (!cart.lines.length) return res.redirect('/cart');
   req.session.checkingOut = true;
@@ -1339,8 +1372,11 @@ app.post('/checkout', requireLogin, async (req, res) => {
       total += line.price_cents * line.qty;
     }
     const { rows: orderRows } = await client.query(
-      'INSERT INTO orders (user_id, customer_name, status, total_cents) VALUES ($1, $2, $3, $4) RETURNING id',
-      [res.locals.user.id, res.locals.user.name, 'accepted', total] // auto-accepted on checkout
+      `INSERT INTO orders (user_id, customer_name, status, total_cents,
+         shipping_region, shipping_town, shipping_address, shipping_digital_address, shipping_phone)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [res.locals.user.id, res.locals.user.name, 'accepted', total,
+       shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone] // auto-accepted on checkout
     );
     const orderId = orderRows[0].id;
     for (const line of cart.lines) {
@@ -1353,6 +1389,10 @@ app.post('/checkout', requireLogin, async (req, res) => {
     await client.query('COMMIT');
     req.session.cart = [];
     delete req.session.checkingOut;
+    // Remember the address for next time.
+    pool.query(`UPDATE users SET shipping_region=$1, shipping_town=$2, shipping_address=$3,
+                shipping_digital_address=$4, shipping_phone=$5 WHERE id=$6`,
+      [shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone, res.locals.user.id]).catch(() => {});
     // Orders are auto-accepted: tell the customer, and alert staff.
     notifyUsers(req, [res.locals.user.id],
       `Order #${orderId} accepted`,
