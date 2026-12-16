@@ -247,7 +247,7 @@ async function setSettings(values) {
 }
 
 function money(cents, currency) {
-  const amount = (cents / 100).toFixed(2);
+  const amount = (cents / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `${currency} ${amount}`;
 }
 
