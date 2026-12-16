@@ -42,6 +42,75 @@
   <a class="trust-item trust-link" href="https://wa.me/14372695545?text=Hello%2C%20I%20want%20to%20pre-order%20%2F%20buy%20wholesale" target="_blank" rel="noopener"><strong>For pre-order and wholesale contact us</strong><span>Tap to chat with us on WhatsApp.</span></a>
 </section>
 
+
+<% if (!q && !category && typeof topProducts !== 'undefined' && topProducts.length) { %>
+<section class="home-section">
+  <div class="section-title"><h2>Top products</h2></div>
+  <div class="grid">
+    <% topProducts.forEach(function(p, i) { %>
+      <article class="card">
+        <a class="card-media" href="/products/<%= p.id %>">
+          <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
+          <span class="ribbon">#<%= i + 1 %> top</span>
+        </a>
+        <div class="card-body">
+          <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
+          <p class="price"><%= money(p.price_cents) %></p>
+          <p class="stock <%= p.stock > 0 ? 'ok' : 'out' %>"><%= p.stock > 0 ? p.stock + ' in stock' : 'Out of stock' %><% if (Number(p.sold) > 0) { %> · <%= p.sold %> sold<% } %></p>
+          <a class="btn" href="/products/<%= p.id %>">View product</a>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+
+<section class="home-section" id="recentlyViewedSection" hidden>
+  <div class="section-title"><h2>Recently viewed</h2><button type="button" class="linklike" id="clearRecent">Clear</button></div>
+  <div class="grid" id="recentlyViewedGrid"></div>
+</section>
+<script>
+(function () {
+  try {
+    var items = JSON.parse(localStorage.getItem('nb74-recent') || '[]');
+    if (!items.length) return;
+    var section = document.getElementById('recentlyViewedSection');
+    var grid = document.getElementById('recentlyViewedGrid');
+    items.slice(0, 4).forEach(function (p) {
+      var card = document.createElement('article'); card.className = 'card';
+      var media = document.createElement('a'); media.className = 'card-media'; media.href = '/products/' + p.id;
+      if (p.image) { var img = document.createElement('img'); img.src = p.image; img.alt = p.name; img.loading = 'lazy'; media.appendChild(img); }
+      var body = document.createElement('div'); body.className = 'card-body';
+      var h = document.createElement('h3'); var a = document.createElement('a'); a.href = '/products/' + p.id; a.textContent = p.name; h.appendChild(a);
+      var price = document.createElement('p'); price.className = 'price'; price.textContent = p.price;
+      var btn = document.createElement('a'); btn.className = 'btn'; btn.href = '/products/' + p.id; btn.textContent = 'View again';
+      body.appendChild(h); body.appendChild(price); body.appendChild(btn);
+      card.appendChild(media); card.appendChild(body); grid.appendChild(card);
+    });
+    section.hidden = false;
+    document.getElementById('clearRecent').addEventListener('click', function () {
+      localStorage.removeItem('nb74-recent'); section.hidden = true;
+    });
+  } catch (e) {}
+})();
+</script>
+
+<% if (typeof recentOrders !== 'undefined' && recentOrders.length) { %>
+<section class="home-section">
+  <div class="section-title"><h2>Your recent orders</h2><a href="/orders">View all</a></div>
+  <div class="recent-orders">
+    <% recentOrders.forEach(function(o) { %>
+      <a class="recent-order" href="/orders/<%= o.id %>">
+        <span><strong>Order #<%= o.id %></strong> · <%= o.items %></span>
+        <span class="badge <%= o.status %>"><%= o.status %></span>
+        <span class="badge <%= o.payment_status %>"><%= o.payment_status %></span>
+        <strong><%= money(o.total_cents) %></strong>
+      </a>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+
 <div class="section-title" id="products">
   <details class="category-menu">
     <summary><h2><%= subcategory ? subcategory.split(' > ').pop() : (category ? category : ((typeof q !== 'undefined' && q) ? 'Results for “' + q + '”' : 'All products')) %></h2><span class="category-caret" aria-hidden="true">&#9662;</span></summary>
