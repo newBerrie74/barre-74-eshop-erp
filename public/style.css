@@ -267,3 +267,16 @@ html[data-theme="dark"] .aduako-msg.bot { background: #2e343d; }
 .aduako-form button { flex: none; }
 .selected-option { color: var(--accent); font-weight: 600; margin: .25rem 0; }
 .buy-box select, .card-actions select { width: 100%; padding: .7rem .9rem; border: 1px solid var(--hairline); border-radius: .7rem; background: var(--input-bg); color: var(--text); }
+
+/* Users page: responsive cards instead of a wide table */
+.users-toolbar { display: flex; align-items: center; gap: 1rem; margin: 1rem 0; flex-wrap: wrap; }
+.users-toolbar input { flex: 1; min-width: 220px; }
+.users-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.user-card { background: var(--glass-strong); border: 1px solid var(--hairline); border-radius: 1rem; padding: 1rem; box-shadow: var(--shadow); min-width: 0; }
+.user-head { display: flex; gap: .8rem; align-items: flex-start; }
+.user-id { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.user-badges { display: flex; flex-direction: column; gap: .35rem; align-items: flex-end; flex: none; }
+.user-meta { margin: .7rem 0 0; font-size: .9rem; }
+.user-actions { display: flex; flex-direction: column; gap: .6rem; margin-top: .8rem; }
+.user-actions select { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .users-list { grid-template-columns: 1fr; } }
