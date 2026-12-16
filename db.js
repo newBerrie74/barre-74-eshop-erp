@@ -95,8 +95,6 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS options TEXT NOT NULL DEFAULT '';
-ALTER TABLE order_items ADD COLUMN IF NOT EXISTS selected_option TEXT NOT NULL DEFAULT '';
-ALTER TABLE order_items ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
 
 -- Extra product photos (gallery): the cover photo stays in
 -- products.image_url; every extra photo is one row here. Customers can
@@ -117,7 +115,7 @@ CREATE TABLE IF NOT EXISTS orders (
     CHECK (status IN ('pending', 'accepted', 'completed', 'cancelled')),
   total_cents INTEGER NOT NULL DEFAULT 0,
   payment_status TEXT NOT NULL DEFAULT 'unpaid'
-    CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded')),
+    CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded', 'refund_pending')),
   paystack_reference TEXT,
   paid_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -125,12 +123,12 @@ CREATE TABLE IF NOT EXISTS orders (
 
 -- Payment columns for shops created before Paystack was added.
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'unpaid'
-  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded'));
+  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded', 'refund_pending'));
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS paystack_reference TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
 ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_payment_status_check;
 ALTER TABLE orders ADD CONSTRAINT orders_payment_status_check
-  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded'));
+  CHECK (payment_status IN ('unpaid', 'paid', 'failed', 'refunded', 'refund_pending'));
 
 CREATE TABLE IF NOT EXISTS order_items (
   id SERIAL PRIMARY KEY,
@@ -140,6 +138,8 @@ CREATE TABLE IF NOT EXISTS order_items (
   price_cents INTEGER NOT NULL,
   qty INTEGER NOT NULL CHECK (qty > 0)
 );
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS selected_option TEXT NOT NULL DEFAULT '';
+ALTER TABLE order_items ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS tickets (
   id SERIAL PRIMARY KEY,
@@ -222,7 +222,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
 const DEFAULT_SETTINGS = {
   shop_name: 'Barre 74 E-Shop',
   tagline: 'Shop with us',
-  currency: 'CAD',
+  currency: 'GHS',
   accent_color: '#6d28d9',
   announcement: '',
   default_mode: 'auto',
