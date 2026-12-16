@@ -149,7 +149,12 @@ document.getElementById('draft-btn').addEventListener('click', async function ()
           div.className = 'message ' + (m.is_ai ? 'ai' : (m.user_id === data.me ? 'mine' : 'theirs'));
           div.setAttribute('data-id', m.id);
           div.innerHTML = '<strong>' + esc(m.is_ai ? 'Aduako' : (m.author_name || 'Customer')) + ':</strong>' +
-            (m.body ? '<p>' + esc(m.body) + '</p>' : '');
+            (m.body ? '<p>' + esc(m.body) + '</p>' : '') +
+            (m.attachments || []).map(function (a) {
+              return (a.mime_type || '').indexOf('image/') === 0
+                ? '<p><a href="' + esc(a.url) + '" target="_blank" rel="noopener"><img class="ticket-attachment-img" src="' + esc(a.url) + '" alt="' + esc(a.file_name || 'attachment') + '"></a></p>'
+                : '<p><a href="' + esc(a.url) + '" target="_blank" rel="noopener">📎 ' + esc(a.file_name || 'attachment') + '</a></p>';
+            }).join('');
           box.appendChild(div);
           div.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         });
