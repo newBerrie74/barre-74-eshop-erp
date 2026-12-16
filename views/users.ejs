@@ -1,50 +1,75 @@
 <%- include('partials/header') %>
 <h1>Users &amp; roles</h1>
 <p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control), pause or reactivate an account, and delete a user. Deleting keeps their orders and tickets but removes the account. You can't change your own role, pause, or delete yourself.</p>
-<table>
-  <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Date of birth</th><th>Role</th><th>Status</th><th>Registered</th><th>Change role</th><th>Pause / delete</th></tr></thead>
-  <tbody>
-    <% users.forEach(function(u) { %>
-      <tr>
-        <td>
-          <% if (u.avatar_url) { %><img class="avatar" src="<%= u.avatar_url %>" alt=""> <% } %>
-          <%= u.name %>
-        </td>
-        <td><%= u.email || '—' %></td>
-        <td><%= u.phone || '—' %></td>
-        <td><%= u.date_of_birth ? new Date(u.date_of_birth).toLocaleDateString() : '—' %></td>
-        <td><span class="badge <%= u.role %>"><%= u.role %></span></td>
-        <td><span class="badge <%= u.status === 'paused' ? 'pending' : 'paid' %>"><%= u.status || 'active' %></span></td>
-        <td><%= new Date(u.created_at).toLocaleString() %></td>
-        <td>
-          <% if (u.id !== user.id) { %>
-            <form method="POST" action="/admin/users/<%= u.id %>/role" class="row">
-              <select name="role">
-                <% ['customer','agent','admin'].forEach(function(r) { %>
-                  <option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= r %></option>
-                <% }) %>
-              </select>
-              <button class="btn small" type="submit">Save</button>
+<% if (error === 'self') { %><p class="alert">You can't change your own role, pause, or delete your own account.</p><% } %>
+<% if (notice) { %><p class="alert ok"><%= notice %></p><% } %>
+<div class="users-toolbar">
+  <input type="search" id="userSearch" placeholder="Search name, email, phone, role…" aria-label="Search users">
+  <span class="muted" id="userCount"><%= users.length %> user<%= users.length === 1 ? '' : 's' %></span>
+</div>
+<div class="users-list">
+  <% users.forEach(function(u) { %>
+    <article class="user-card" data-search="<%= (u.name + ' ' + (u.email || '') + ' ' + (u.phone || '') + ' ' + u.role + ' ' + (u.status || 'active')).toLowerCase() %>">
+      <div class="user-head">
+        <% if (u.avatar_url) { %><img class="avatar" src="<%= u.avatar_url %>" alt=""><% } else { %><span class="avatar avatar-initial"><%= (u.name || '?').trim().charAt(0).toUpperCase() %></span><% } %>
+        <div class="user-id">
+          <strong><%= u.name %><% if (u.id === user.id) { %> <span class="muted">(you)</span><% } %></strong>
+          <span class="muted"><%= u.email || 'No email' %><% if (u.email && u.email_verified) { %> ✓<% } %></span>
+          <span class="muted"><%= u.phone || 'No phone' %><% if (u.phone && u.phone_verified) { %> ✓<% } %></span>
+        </div>
+        <div class="user-badges">
+          <span class="badge <%= u.role %>"><%= u.role %></span>
+          <span class="badge <%= u.status === 'paused' ? 'pending' : 'paid' %>"><%= u.status || 'active' %></span>
+        </div>
+      </div>
+      <p class="muted user-meta">
+        Registered <%= new Date(u.created_at).toLocaleDateString() %>
+        <% if (u.date_of_birth) { %> · Born <%= new Date(u.date_of_birth).toLocaleDateString('en-GB', { timeZone: 'UTC' }) %><% } %>
+      </p>
+      <% if (u.id !== user.id) { %>
+        <div class="user-actions">
+          <form method="POST" action="/admin/users/<%= u.id %>/role" class="row">
+            <select name="role" aria-label="Role for <%= u.name %>">
+              <% ['customer','agent','admin'].forEach(function(r) { %>
+                <option value="<%= r %>" <%= u.role === r ? 'selected' : '' %>><%= r %></option>
+              <% }) %>
+            </select>
+            <button class="btn small" type="submit">Save role</button>
+          </form>
+          <div class="row">
+            <form method="POST" action="/admin/users/<%= u.id %>/status" class="inline"
+                  data-confirm="<%= u.status === 'paused' ? 'Reactivate' : 'Pause' %> the account for <%= u.name %>?" onsubmit="return confirm(this.dataset.confirm);">
+              <input type="hidden" name="status" value="<%= u.status === 'paused' ? 'active' : 'paused' %>">
+              <button class="btn small secondary" type="submit"><%= u.status === 'paused' ? 'Reactivate' : 'Pause' %></button>
             </form>
-          <% } else { %><span class="muted">you</span><% } %>
-        </td>
-        <td>
-          <% if (u.id !== user.id) { %>
-            <div class="row">
-              <form method="POST" action="/admin/users/<%= u.id %>/status" class="inline"
-                    data-confirm="<%= u.status === 'paused' ? 'Reactivate' : 'Pause' %> the account for <%= u.name %>?" onsubmit="return confirm(this.dataset.confirm);">
-                <input type="hidden" name="status" value="<%= u.status === 'paused' ? 'active' : 'paused' %>">
-                <button class="btn small secondary" type="submit"><%= u.status === 'paused' ? 'Reactivate' : 'Pause' %></button>
-              </form>
-              <form method="POST" action="/admin/users/<%= u.id %>/delete" class="inline"
-                    data-confirm="Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone." onsubmit="return confirm(this.dataset.confirm);">
-                <button class="btn small danger" type="submit">Delete</button>
-              </form>
-            </div>
-          <% } else { %><span class="muted">you</span><% } %>
-        </td>
-      </tr>
-    <% }) %>
-  </tbody>
-</table>
+            <form method="POST" action="/admin/users/<%= u.id %>/delete" class="inline"
+                  data-confirm="Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone." onsubmit="return confirm(this.dataset.confirm);">
+              <button class="btn small danger" type="submit">Delete</button>
+            </form>
+          </div>
+        </div>
+      <% } %>
+    </article>
+  <% }) %>
+  <p class="muted" id="noUsers" hidden>No users match your search.</p>
+</div>
+<script>
+(function () {
+  var input = document.getElementById('userSearch');
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.user-card'));
+  var count = document.getElementById('userCount');
+  var none = document.getElementById('noUsers');
+  input.addEventListener('input', function () {
+    var q = input.value.trim().toLowerCase();
+    var shown = 0;
+    cards.forEach(function (card) {
+      var match = !q || card.getAttribute('data-search').indexOf(q) !== -1;
+      card.hidden = !match;
+      if (match) shown++;
+    });
+    count.textContent = shown + ' user' + (shown === 1 ? '' : 's');
+    none.hidden = shown !== 0;
+  });
+})();
+</script>
 <%- include('partials/footer') %>
