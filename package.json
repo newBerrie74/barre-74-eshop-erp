@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@simplewebauthn/server": "^13.3.3",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.5.1",
     "connect-pg-simple": "^10.0.0",
