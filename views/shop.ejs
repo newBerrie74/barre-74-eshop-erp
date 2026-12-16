@@ -15,11 +15,11 @@
       <li>Support in the shop, any time</li>
     </ul>
   </div>
-  <% var heroShots = products.filter(function(p){ return p.photo; }).slice(0, 3); %>
+  <% var heroShots = products.filter(function(p){ return p.image_url; }).slice(0, 3); %>
   <% if (heroShots.length) { %>
   <div class="hero-gallery" aria-hidden="true">
     <% heroShots.forEach(function(p, i) { %>
-      <a class="hero-shot shot-<%= i %>" href="/products/<%= p.id %>"><img src="<%= p.photo %>" alt="" loading="lazy"></a>
+      <a class="hero-shot shot-<%= i %>" href="/products/<%= p.id %>"><img src="<%= p.image_url %>" alt="" loading="lazy"></a>
     <% }) %>
   </div>
   <% } %>
