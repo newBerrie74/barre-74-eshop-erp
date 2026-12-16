@@ -1,10 +1,28 @@
 <%- include('partials/header') %>
 
-<section class="hero">
-  <p class="hero-eyebrow">NEW BARRIE 74 E-SHOP &middot; GHANA</p>
-  <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
-  <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, bank transfer, or on delivery.</p>
-  <a class="btn" href="#products">Shop now</a>
+<section class="hero hero-modern">
+  <div class="hero-copy">
+    <p class="hero-eyebrow">NEW BARRIE 74 E-SHOP &middot; GHANA</p>
+    <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
+    <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, bank transfer, or on delivery.</p>
+    <div class="row hero-actions">
+      <a class="btn" href="#products">Shop now</a>
+      <a class="btn secondary" href="/support">Chat with Aduako</a>
+    </div>
+    <ul class="hero-points">
+      <li>Secure Paystack checkout</li>
+      <li>Pay on delivery available</li>
+      <li>Support in the shop, any time</li>
+    </ul>
+  </div>
+  <% var heroShots = products.filter(function(p){ return p.photo; }).slice(0, 3); %>
+  <% if (heroShots.length) { %>
+  <div class="hero-gallery" aria-hidden="true">
+    <% heroShots.forEach(function(p, i) { %>
+      <a class="hero-shot shot-<%= i %>" href="/products/<%= p.id %>"><img src="<%= p.photo %>" alt="" loading="lazy"></a>
+    <% }) %>
+  </div>
+  <% } %>
 </section>
 
 <form class="searchbar" method="GET" action="/">
