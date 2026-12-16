@@ -281,3 +281,56 @@ html[data-theme="dark"] .aduako-msg.bot { background: #2e343d; }
 .user-actions select { flex: 1; min-width: 0; }
 @media (max-width: 560px) { .users-list { grid-template-columns: 1fr; } }
 
+
+/* ===== Modern realistic shop theme (original) ===== */
+body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+html[data-theme="light"] body { background: #f7f7f5; }
+.topbar { backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.hero-modern {
+  display: grid; grid-template-columns: 1.05fr .95fr; gap: clamp(1.2rem, 4vw, 3rem);
+  align-items: center; border-radius: 28px !important; overflow: hidden;
+  padding: clamp(2rem, 5vw, 3.6rem) !important;
+  background:
+    radial-gradient(640px 360px at 100% 0%, rgba(212,175,55,.28), transparent 55%),
+    linear-gradient(135deg, #171b22, #232a35 60%, #2c3442) !important;
+}
+.hero-modern h1 { font-size: clamp(2rem, 5vw, 3.2rem) !important; line-height: 1.12; letter-spacing: -.02em; font-weight: 800; }
+.hero-modern p { font-size: 1.08rem; line-height: 1.65; color: #d7dce5; max-width: 540px; }
+.hero-eyebrow { color: #e8c766; font-weight: 800; letter-spacing: .14em; font-size: .78rem; }
+.hero-actions { margin-top: 1.3rem; }
+.hero-actions .btn { min-height: 52px; padding-inline: 1.6rem; border-radius: 999px !important; font-weight: 800; }
+.hero-actions .btn.secondary { background: rgba(255,255,255,.08) !important; color: #fff !important; border: 1px solid rgba(255,255,255,.35) !important; }
+.hero-points { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; list-style: none; margin: 1.4rem 0 0; padding: 0; color: #c3cad6; font-size: .92rem; }
+.hero-points li::before { content: "✓"; color: #e8c766; font-weight: 800; margin-right: .45rem; }
+.hero-gallery { position: relative; min-height: 320px; }
+.hero-shot { position: absolute; display: block; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 48px rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); }
+.hero-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot-0 { width: 62%; height: 78%; right: 6%; top: 0; z-index: 2; }
+.shot-1 { width: 44%; height: 56%; left: 0; bottom: 0; z-index: 3; }
+.shot-2 { width: 38%; height: 46%; right: 0; bottom: 4%; z-index: 1; }
+.searchbar { margin-top: 1.4rem; }
+.searchbar input { border-radius: 999px !important; padding-inline: 1.3rem; min-height: 54px; box-shadow: 0 8px 24px rgba(20,23,28,.06); }
+.searchbar .btn { border-radius: 999px !important; min-height: 54px; padding-inline: 1.7rem; font-weight: 800; }
+.category-chips { gap: .55rem; padding-block: .4rem; }
+.category-chips a { border-radius: 999px !important; padding: .6rem 1.15rem; font-weight: 700; transition: transform .15s ease, background .15s ease; }
+.category-chips a:hover { transform: translateY(-1px); }
+.trust { gap: 1rem; }
+.trust-item { border-radius: 20px !important; padding: 1.2rem 1.3rem !important; box-shadow: 0 10px 28px rgba(20,23,28,.06); }
+html[data-theme="light"] .trust-item { background: #fff; border: 1px solid #eceae2; }
+.card { border-radius: 22px !important; overflow: hidden; transition: transform .18s ease, box-shadow .18s ease; }
+.card:hover { transform: translateY(-4px); box-shadow: 0 22px 44px rgba(20,23,28,.14); }
+html[data-theme="light"] .card { background: #fff; border: 1px solid #eceae2; }
+.card img, .product-photo img { aspect-ratio: 4 / 3; object-fit: cover; }
+.price { font-size: 1.18rem; font-weight: 800; letter-spacing: -.01em; }
+.btn { border-radius: 999px !important; font-weight: 700; transition: transform .15s ease, filter .15s ease; }
+.btn:hover { transform: translateY(-1px); filter: brightness(1.04); }
+.btn:active { transform: translateY(0); }
+input, select, textarea { border-radius: 14px !important; }
+input:focus, select:focus, textarea:focus { outline: 2px solid rgba(201,162,39,.55); outline-offset: 1px; }
+.section-title h2 { font-size: clamp(1.5rem, 3.5vw, 2.1rem); font-weight: 800; letter-spacing: -.015em; }
+.footer { border-radius: 28px 28px 0 0 !important; }
+@media (max-width: 820px) {
+  .hero-modern { grid-template-columns: 1fr; }
+  .hero-gallery { min-height: 240px; }
+  .hero-actions .btn { flex: 1; text-align: center; }
+}
