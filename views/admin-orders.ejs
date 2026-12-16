@@ -7,7 +7,7 @@
     <% orders.forEach(function(o) { %>
       <tr>
         <td>#<%= o.id %></td>
-        <td><%= o.customer_name %></td>
+        <td><%= o.customer_name %><% if (o.shipping_region) { %><br><small class="muted"><%= o.shipping_address ? o.shipping_address + ', ' : '' %><%= o.shipping_town %>, <%= o.shipping_region %><% if (o.shipping_digital_address) { %> · <%= o.shipping_digital_address %><% } %><% if (o.shipping_phone) { %> · <%= o.shipping_phone %><% } %></small><% } %></td>
         <td><%= o.items %></td>
         <td><%= money(o.total_cents) %></td>
         <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
