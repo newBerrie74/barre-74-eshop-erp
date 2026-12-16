@@ -1094,7 +1094,23 @@ app.get('/', async (req, res) => {
     `SELECT * FROM products ${where} ORDER BY created_at DESC`, params
   );
   const cart = await cartDetail(req);
-  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory });
+  let topProducts = [];
+  let recentOrders = [];
+  if (!q && !category) {
+    const top = await pool.query(
+      `SELECT p.*, COALESCE(SUM(oi.qty), 0) AS sold
+       FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id
+       GROUP BY p.id ORDER BY sold DESC, p.created_at DESC LIMIT 4`);
+    topProducts = top.rows;
+    if (req.session && req.session.userId) {
+      const ro = await pool.query(
+        `SELECT o.id, o.status, o.payment_status, o.total_cents, o.created_at,
+                COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
+         FROM orders o WHERE o.user_id = $1 ORDER BY o.created_at DESC LIMIT 3`, [req.session.userId]);
+      recentOrders = ro.rows;
+    }
+  }
+  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory, topProducts, recentOrders });
 });
 
 // Product detail page: big photo, description, stock and quantity picker.
