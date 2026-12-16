@@ -1678,10 +1678,11 @@ app.post('/admin/inventory/:id/restock', requireAdmin, async (req, res) => {
 app.get('/admin/users', requireAdmin, async (req, res) => {
   const { rows: users } = await pool.query(
     `SELECT id, name, first_name, middle_name, last_name, date_of_birth,
-            email, phone, role, status, avatar_url, created_at
-     FROM users ORDER BY created_at`
+            email, phone, role, status, avatar_url, created_at,
+            email_verified, phone_verified
+     FROM users ORDER BY created_at DESC`
   );
-  res.render('users', { users });
+  res.render('users', { users, error: req.query.error || null, notice: req.query.notice || null });
 });
 
 // Pause or reactivate a user account (admin only, never yourself).
@@ -1692,7 +1693,7 @@ app.post('/admin/users/:id/status', requireAdmin, async (req, res) => {
     return res.redirect('/admin/users?error=self');
   }
   await pool.query('UPDATE users SET status = $1 WHERE id = $2', [status, targetId]);
-  res.redirect('/admin/users');
+  res.redirect('/admin/users?notice=' + encodeURIComponent(status === 'paused' ? 'Account paused.' : 'Account reactivated.'));
 });
 
 // Delete a user account (admin only). Orders and tickets are kept; their
