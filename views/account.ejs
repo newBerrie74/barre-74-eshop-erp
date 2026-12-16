@@ -110,6 +110,48 @@
   </form>
 </section>
 
+
+<section class="account-section">
+  <h2>Face login</h2>
+  <p class="muted">Log in with your face or fingerprint (Face ID, Touch ID, or your phone's screen lock) instead of typing your password. Set it up on each phone or computer you use.</p>
+  <% if (typeof passkeyCount !== 'undefined' && passkeyCount > 0) { %>
+    <p class="alert ok">Face login is on for <%= passkeyCount %> device<%= passkeyCount === 1 ? '' : 's' %>.</p>
+  <% } %>
+  <p class="alert" id="passkeyError" hidden></p>
+  <div class="row">
+    <button type="button" class="btn" id="enablePasskey">Enable face login on this device</button>
+    <% if (typeof passkeyCount !== 'undefined' && passkeyCount > 0) { %>
+    <form method="POST" action="/account/passkey/remove" onsubmit="return confirm('Remove face login from all your devices?');">
+      <button type="submit" class="btn secondary">Remove face login</button>
+    </form>
+    <% } %>
+  </div>
+  <p class="muted" id="passkeyUnsupported" hidden>This browser does not support face login. Try Safari on iPhone or Chrome on Android.</p>
+</section>
+<script src="/passkey.js"></script>
+<script>
+(function () {
+  var btn = document.getElementById('enablePasskey');
+  var err = document.getElementById('passkeyError');
+  if (!window.nb74Passkey || !nb74Passkey.supported) {
+    btn.disabled = true;
+    document.getElementById('passkeyUnsupported').hidden = false;
+    return;
+  }
+  btn.addEventListener('click', async function () {
+    err.hidden = true; btn.disabled = true; btn.textContent = 'Follow your device prompt…';
+    try {
+      await nb74Passkey.register();
+      location.href = '/account?saved=profile';
+    } catch (e) {
+      err.textContent = e.message || 'Face login setup was cancelled.';
+      err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Enable face login on this device';
+    }
+  });
+})();
+</script>
+
 <section class="account-section danger-zone">
   <h2>Pause or delete account</h2>
   <% if (account.role === 'admin') { %>
