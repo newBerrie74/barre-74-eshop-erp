@@ -16,6 +16,31 @@
 <% if (codeLoginAvailable) { %>
 <p><a href="/login/code">Log in with a confirmation code instead</a></p>
 <% } %>
+<div class="form" id="passkeyLoginBox" hidden>
+  <p class="alert" id="passkeyLoginError" hidden></p>
+  <button type="button" class="btn secondary" id="passkeyLogin">Log in with face / fingerprint</button>
+</div>
+<script src="/passkey.js"></script>
+<script>
+(function () {
+  if (!window.nb74Passkey || !nb74Passkey.supported) return;
+  var box = document.getElementById('passkeyLoginBox');
+  var btn = document.getElementById('passkeyLogin');
+  var err = document.getElementById('passkeyLoginError');
+  box.hidden = false;
+  btn.addEventListener('click', async function () {
+    err.hidden = true; btn.disabled = true; btn.textContent = 'Look at your device…';
+    try {
+      await nb74Passkey.login();
+      location.href = '/';
+    } catch (e) {
+      err.textContent = e.message || 'Face login was cancelled.';
+      err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Log in with face / fingerprint';
+    }
+  });
+})();
+</script>
 <p><a href="/forgot-password">Forgot your password?</a></p>
 <p>No account yet? <a href="/register">Create one</a>.</p>
 <%- include('partials/footer') %>
