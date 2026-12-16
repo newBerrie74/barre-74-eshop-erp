@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
+const { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } = require('@simplewebauthn/server');
 const { pool, initDb, getSettings, setSettings, money } = require('./db');
 const { assistantReply, draftReply } = require('./lib/ai');
 const paystack = require('./lib/paystack');
@@ -891,7 +892,9 @@ async function fullUser(id) {
 }
 async function renderAccount(req, res, extra = {}) {
   const account = await fullUser(res.locals.user.id);
+  const pk = await pool.query('SELECT COUNT(*)::int AS n FROM webauthn_credentials WHERE user_id = $1', [account.id]);
   res.render('account', {
+    passkeyCount: pk.rows[0].n,
     account,
     pendingContact: req.session.pendingContact || null,
     error: null,
@@ -902,12 +905,95 @@ async function renderAccount(req, res, extra = {}) {
   });
 }
 
+
+// ---- Face / passkey login (WebAuthn) -------------------------------------
+function rpInfo(req) {
+  const host = req.get('host') || '';
+  return { rpID: host.split(':')[0], origin: `${req.protocol}://${host}` };
+}
+app.post('/account/passkey/options', requireLogin, async (req, res) => {
+  const user = res.locals.user;
+  const { rows: existing } = await pool.query('SELECT id, transports FROM webauthn_credentials WHERE user_id = $1', [user.id]);
+  const options = await generateRegistrationOptions({
+    rpName: res.locals.settings.shop_name,
+    rpID: rpInfo(req).rpID,
+    userName: user.email || user.phone || `user-${user.id}`,
+    userID: new TextEncoder().encode(String(user.id)),
+    attestationType: 'none',
+    excludeCredentials: existing.map((c) => ({ id: c.id, transports: c.transports ? c.transports.split(',') : undefined })),
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+  });
+  req.session.passkeyChallenge = options.challenge;
+  res.json(options);
+});
+app.post('/account/passkey/verify', requireLogin, async (req, res) => {
+  try {
+    const verification = await verifyRegistrationResponse({
+      response: req.body,
+      expectedChallenge: req.session.passkeyChallenge,
+      expectedOrigin: rpInfo(req).origin,
+      expectedRPID: rpInfo(req).rpID,
+    });
+    if (!verification.verified || !verification.registrationInfo) return res.status(400).json({ error: 'Could not verify this device. Try again.' });
+    const cred = verification.registrationInfo.credential;
+    await pool.query(
+      `INSERT INTO webauthn_credentials (id, user_id, public_key, counter, transports)
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET counter = EXCLUDED.counter`,
+      [cred.id, res.locals.user.id, Buffer.from(cred.publicKey).toString('base64url'), cred.counter,
+       (req.body.response && req.body.response.transports ? req.body.response.transports.join(',') : '')]);
+    delete req.session.passkeyChallenge;
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: 'Could not set up face login on this device.' });
+  }
+});
+app.post('/account/passkey/remove', requireLogin, async (req, res) => {
+  await pool.query('DELETE FROM webauthn_credentials WHERE user_id = $1', [res.locals.user.id]);
+  res.redirect('/account?saved=passkey-removed');
+});
+app.post('/login/passkey/options', async (req, res) => {
+  const options = await generateAuthenticationOptions({ rpID: rpInfo(req).rpID, userVerification: 'preferred' });
+  req.session.passkeyChallenge = options.challenge;
+  res.json(options);
+});
+app.post('/login/passkey/verify', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM webauthn_credentials WHERE id = $1', [String(req.body.id || '')]);
+    const cred = rows[0];
+    if (!cred) return res.status(400).json({ error: 'Face login is not set up for this device yet. Log in with your password, then enable it in My account.' });
+    const verification = await verifyAuthenticationResponse({
+      response: req.body,
+      expectedChallenge: req.session.passkeyChallenge,
+      expectedOrigin: rpInfo(req).origin,
+      expectedRPID: rpInfo(req).rpID,
+      credential: {
+        id: cred.id,
+        publicKey: new Uint8Array(Buffer.from(cred.public_key, 'base64url')),
+        counter: Number(cred.counter),
+        transports: cred.transports ? cred.transports.split(',') : undefined,
+      },
+    });
+    if (!verification.verified) return res.status(400).json({ error: 'Face login failed. Try again or use your password.' });
+    await pool.query('UPDATE webauthn_credentials SET counter = $1 WHERE id = $2',
+      [verification.authenticationInfo.newCounter, cred.id]);
+    const { rows: users } = await pool.query('SELECT * FROM users WHERE id = $1', [cred.user_id]);
+    const user = users[0];
+    if (!user || user.status === 'paused') return res.status(400).json({ error: 'This account is paused. Contact the shop to reactivate it.' });
+    delete req.session.passkeyChallenge;
+    await loginUser(req, user);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: 'Face login failed. Try again or use your password.' });
+  }
+});
+
 app.get('/account', requireLogin, async (req, res) => {
   const notices = {
     profile: 'Your profile has been updated.',
     avatar: 'Your profile photo has been updated.',
     contact: 'Your contact details have been updated and verified.',
     password: 'Your password has been changed.',
+    'passkey-removed': 'Face login has been removed from your account.',
   };
   await renderAccount(req, res, { notice: notices[req.query.saved] || null });
 });
