@@ -11,16 +11,17 @@
     <div class="cart-items">
       <% cart.lines.forEach(function(l) { %>
         <div class="cart-item">
-          <% if (l.image_url) { %><a href="/products/<%= l.id %>"><img src="<%= l.image_url %>" alt="<%= l.name %>"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
+          <% if (l.selectedImage) { %><a href="/products/<%= l.id %>"><img src="<%= l.selectedImage %>" alt="<%= l.name %>"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
           <div class="cart-item-info">
             <h3><a href="/products/<%= l.id %>"><%= l.name %></a></h3>
+            <% if (l.option) { %><p class="selected-option">You selected: <strong><%= l.option %></strong></p><% } %>
             <p><%= money(l.price_cents) %> each</p>
             <div class="qty-stepper">
-              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="qty" value="<%= l.qty - 1 %>"><button class="stepper-btn" type="submit" aria-label="Decrease quantity">&minus;</button></form>
+              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="option" value="<%= l.option %>"><input type="hidden" name="image" value="<%= l.rawImage %>"><input type="hidden" name="qty" value="<%= l.qty - 1 %>"><button class="stepper-btn" type="submit" aria-label="Decrease quantity">&minus;</button></form>
               <span class="qty-value"><%= l.qty %></span>
-              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="qty" value="<%= l.qty + 1 %>"><button class="stepper-btn" type="submit" aria-label="Increase quantity" <%= l.qty >= l.stock ? 'disabled' : '' %>>+</button></form>
+              <form method="POST" action="/cart/update"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="option" value="<%= l.option %>"><input type="hidden" name="image" value="<%= l.rawImage %>"><input type="hidden" name="qty" value="<%= l.qty + 1 %>"><button class="stepper-btn" type="submit" aria-label="Increase quantity" <%= l.qty >= l.stock ? 'disabled' : '' %>>+</button></form>
             </div>
-            <form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><button class="linklike danger" type="submit">Remove</button></form>
+            <form method="POST" action="/cart/remove"><input type="hidden" name="productId" value="<%= l.id %>"><input type="hidden" name="option" value="<%= l.option %>"><input type="hidden" name="image" value="<%= l.rawImage %>"><button class="linklike danger" type="submit">Remove</button></form>
           </div>
           <div class="cart-item-total"><%= money(l.lineTotal) %></div>
         </div>
