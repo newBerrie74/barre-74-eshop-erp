@@ -382,3 +382,28 @@ body { padding-bottom: 84px; }
 }
 /* Empty states: less dead gap */
 .empty-state { padding: 2rem 1.2rem !important; }
+
+/* ===== Live chat background colours (light + dark) ===== */
+.aduako-panel { background: #ffffff !important; color: #14171c !important; border: 1px solid #e6e2d4 !important; }
+.aduako-log { background: #f6f5f0 !important; }
+.aduako-msg.bot { background: #ffffff !important; color: #14171c !important; border: 1px solid #e6e2d4; }
+.aduako-msg.me { background: #14171c !important; color: #f7f8fa !important; }
+.aduako-quick { background: #f6f5f0 !important; }
+.aduako-quick button { background: #ffffff !important; color: #14171c !important; border: 1px solid #d9d4c2 !important; }
+.aduako-form { background: #ffffff !important; border-top: 1px solid #e6e2d4 !important; }
+.aduako-form input { background: #f6f5f0 !important; color: #14171c !important; border: 1px solid #d9d4c2 !important; }
+.message.theirs, .message.ai { background: #ffffff !important; color: #14171c !important; border: 1px solid #e6e2d4; }
+.message.mine { background: #14171c !important; color: #f7f8fa !important; }
+.chat-log { background: #f6f5f0 !important; color: #14171c !important; }
+html[data-theme="dark"] .aduako-panel { background: #171b22 !important; color: #f2f4f7 !important; border-color: #2e343d !important; }
+html[data-theme="dark"] .aduako-log { background: #10131a !important; }
+html[data-theme="dark"] .aduako-msg.bot { background: #232a35 !important; color: #f2f4f7 !important; border-color: #2e343d; }
+html[data-theme="dark"] .aduako-msg.me { background: #c9a227 !important; color: #1c1503 !important; }
+html[data-theme="dark"] .aduako-quick { background: #10131a !important; }
+html[data-theme="dark"] .aduako-quick button { background: #232a35 !important; color: #f2f4f7 !important; border-color: #3a424f !important; }
+html[data-theme="dark"] .aduako-form { background: #171b22 !important; border-top-color: #2e343d !important; }
+html[data-theme="dark"] .aduako-form input { background: #10131a !important; color: #f2f4f7 !important; border-color: #3a424f !important; }
+html[data-theme="dark"] .message.theirs, html[data-theme="dark"] .message.ai { background: #232a35 !important; color: #f2f4f7 !important; border-color: #2e343d; }
+html[data-theme="dark"] .message.mine { background: #c9a227 !important; color: #1c1503 !important; }
+html[data-theme="dark"] .message.mine .muted, html[data-theme="dark"] .message.mine a { color: #5c4a08 !important; }
+html[data-theme="dark"] .chat-log { background: #10131a !important; color: #f2f4f7 !important; }
