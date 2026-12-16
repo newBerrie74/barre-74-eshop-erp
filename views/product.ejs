@@ -7,6 +7,11 @@
     <div class="product-media">
       <% if (product.image_url) { %><img id="mainPhoto" src="<%= product.image_url %>" alt="<%= product.name %>"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
     </div>
+    <p class="muted tap-hint">Tap the photo to view it full screen.</p>
+    <div class="lightbox" id="lightbox" hidden role="dialog" aria-label="Product photo">
+      <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close">&times;</button>
+      <img id="lightboxImg" src="" alt="<%= product.name %>">
+    </div>
     <% var gallery = []; if (product.image_url) gallery.push(product.image_url); (images || []).forEach(function(im) { gallery.push(im.image_url); }); %>
     <% if (gallery.length > 1) { %>
       <div class="gallery-thumbs">
@@ -47,20 +52,26 @@
         <input type="hidden" name="image" id="selectedImage" value="<%= product.image_url || '' %>">
         <% var opts = String(product.options || '').split(',').map(function(o){return o.trim();}).filter(Boolean); %>
         <% if (opts.length) { %>
-        <div class="row">
-          <label for="option">Choose your option</label>
-          <select id="option" name="option" required>
-            <option value="">Select…</option>
-            <% opts.forEach(function(o) { %><option value="<%= o %>"><%= o %></option><% }) %>
-          </select>
+        <div class="option-picker">
+          <span class="option-label">Choose your option</span>
+          <div class="option-pills" role="radiogroup" aria-label="Choose your option">
+            <% opts.forEach(function(o) { %><button type="button" class="option-pill" data-option="<%= o %>" role="radio" aria-checked="false"><%= o %></button><% }) %>
+          </div>
+          <input type="hidden" id="option" name="option" value="">
+          <p class="alert" id="optionError" hidden>Please choose an option first — pick exactly the one you want.</p>
         </div>
         <% } %>
         <p class="muted" id="selectedPhotoNote"></p>
-        <div class="row">
-          <label for="qty">Quantity</label>
-          <input id="qty" type="number" name="qty" value="1" min="1" max="<%= product.stock %>">
+        <div class="row qty-row">
+          <span class="option-label">Quantity</span>
+          <div class="qty-stepper">
+            <button type="button" class="stepper-btn" id="qtyMinus" aria-label="Decrease quantity">&minus;</button>
+            <input id="qty" type="number" name="qty" value="1" min="1" max="<%= product.stock %>" aria-label="Quantity">
+            <button type="button" class="stepper-btn" id="qtyPlus" aria-label="Increase quantity">+</button>
+          </div>
+          <strong class="qty-total" id="qtyTotal"><%= money(product.price_cents) %></strong>
         </div>
-        <button class="btn" type="submit">Add to cart</button>
+        <button class="btn" type="submit" id="addToCartBtn">Add to cart</button>
         <a class="btn outline" href="/cart">View cart</a>
       </form>
     <% } %>
@@ -103,6 +114,65 @@
     items.unshift(item);
     localStorage.setItem('nb74-recent', JSON.stringify(items.slice(0, 8)));
   } catch (e) {}
+})();
+</script>
+<% if (product.stock > 0) { %>
+<div class="sticky-buy" id="stickyBuy">
+  <div class="sticky-buy-info"><strong><%= product.name %></strong><span><%= money(product.price_cents) %></span></div>
+  <button type="button" class="btn" id="stickyAdd">Add to cart</button>
+</div>
+<% } %>
+<script>
+(function () {
+  var main = document.getElementById('mainPhoto');
+  var box = document.getElementById('lightbox');
+  var boxImg = document.getElementById('lightboxImg');
+  if (main && box) {
+    main.style.cursor = 'zoom-in';
+    main.addEventListener('click', function () { boxImg.src = main.src; box.hidden = false; document.body.style.overflow = 'hidden'; });
+    function close() { box.hidden = true; document.body.style.overflow = ''; }
+    document.getElementById('lightboxClose').addEventListener('click', close);
+    box.addEventListener('click', function (e) { if (e.target === box) close(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  }
+  var qty = document.getElementById('qty');
+  var total = document.getElementById('qtyTotal');
+  var priceCents = <%= product.price_cents %>;
+  function fmt(c) { return 'GHS ' + (c / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function syncQty() {
+    if (!qty) return;
+    var max = parseInt(qty.max, 10) || 1;
+    var val = Math.max(1, Math.min(max, parseInt(qty.value, 10) || 1));
+    qty.value = val;
+    if (total) total.textContent = fmt(priceCents * val);
+  }
+  if (qty) {
+    document.getElementById('qtyMinus').addEventListener('click', function () { qty.value = (parseInt(qty.value, 10) || 1) - 1; syncQty(); });
+    document.getElementById('qtyPlus').addEventListener('click', function () { qty.value = (parseInt(qty.value, 10) || 1) + 1; syncQty(); });
+    qty.addEventListener('change', syncQty);
+  }
+  var optionInput = document.getElementById('option');
+  document.querySelectorAll('.option-pill').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      document.querySelectorAll('.option-pill').forEach(function (p) { p.classList.remove('active'); p.setAttribute('aria-checked', 'false'); });
+      pill.classList.add('active'); pill.setAttribute('aria-checked', 'true');
+      if (optionInput) optionInput.value = pill.getAttribute('data-option');
+      var err = document.getElementById('optionError'); if (err) err.hidden = true;
+    });
+  });
+  var form = document.querySelector('.buy-box');
+  if (form) form.addEventListener('submit', function (e) {
+    if (optionInput && !optionInput.value) {
+      e.preventDefault();
+      var err = document.getElementById('optionError'); if (err) err.hidden = false;
+      document.querySelector('.option-picker').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+  var sticky = document.getElementById('stickyAdd');
+  if (sticky && form) sticky.addEventListener('click', function () {
+    if (optionInput && !optionInput.value) { form.scrollIntoView({ behavior: 'smooth', block: 'center' }); var err = document.getElementById('optionError'); if (err) err.hidden = false; return; }
+    form.requestSubmit ? form.requestSubmit() : form.submit();
+  });
 })();
 </script>
 <%- include('partials/footer') %>
