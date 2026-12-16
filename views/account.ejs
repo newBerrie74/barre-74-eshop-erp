@@ -152,6 +152,36 @@
 })();
 </script>
 
+
+<section class="account-section">
+  <h2>Shipping address</h2>
+  <p class="muted">We deliver within Ghana only. Save your address here and it will fill in automatically at checkout — including your Ghana digital address (for example AK-123-4567).</p>
+  <form method="POST" action="/account/shipping" class="form account-form">
+    <fieldset class="shipping-fields">
+            <legend>Shipping address (Ghana only)</legend>
+            <label>Region
+              <select name="shipping_region" required>
+                <option value="">Choose your region…</option>
+                <% regions.forEach(function(r) { %><option value="<%= r %>" <%= account.shipping_region === r ? 'selected' : '' %>><%= r %></option><% }) %>
+              </select>
+            </label>
+            <label>Town / city
+              <input type="text" name="shipping_town" placeholder="e.g. Kumasi" required value="<%= account.shipping_town || '' %>">
+            </label>
+            <label>Street / house address
+              <input type="text" name="shipping_address" placeholder="House number, street, area" value="<%= account.shipping_address || '' %>">
+            </label>
+            <label>Ghana digital address
+              <input type="text" name="shipping_digital_address" placeholder="AK-123-4567" pattern="[A-Za-z]{2}-[0-9]{3}-[0-9]{4}" title="Example: AK-123-4567" style="text-transform:uppercase" value="<%= account.shipping_digital_address || '' %>">
+            </label>
+            <label>Delivery phone
+              <input type="tel" name="shipping_phone" placeholder="024 123 4567" value="<%= account.shipping_phone || account.phone || '' %>">
+            </label>
+          </fieldset>
+    <button class="btn" type="submit">Save shipping address</button>
+  </form>
+</section>
+
 <section class="account-section danger-zone">
   <h2>Pause or delete account</h2>
   <% if (account.role === 'admin') { %>
