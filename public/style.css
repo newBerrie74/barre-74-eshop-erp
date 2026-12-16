@@ -491,3 +491,34 @@ html[data-theme="dark"] .back-link { color: #e8c766 !important; }
 }
 .menu-btn { display: inline-flex !important; align-items: center; justify-content: center; }
 .topbar { position: sticky; }
+
+/* Product page tap/click UX */
+.tap-hint { font-size: .88rem; margin: .5rem 0 0; }
+.lightbox { position: fixed; inset: 0; z-index: 100; background: rgba(8,10,14,.94); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.lightbox[hidden] { display: none; }
+.lightbox img { max-width: 100%; max-height: 92dvh; object-fit: contain; border-radius: 14px; }
+.lightbox-close { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 16px; width: 48px; height: 48px; border-radius: 999px; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.12); color: #fff; font-size: 1.6rem; cursor: pointer; }
+.option-label { font-weight: 700; }
+.option-pills { display: flex; flex-wrap: wrap; gap: .55rem; margin: .5rem 0; }
+.option-pill { min-height: 48px; padding: .65rem 1.2rem; border-radius: 999px; border: 1.5px solid #d9d4c2; background: #fff; color: #14171c; font-weight: 700; cursor: pointer; }
+.option-pill.active { background: #14171c; color: #d4af37; border-color: #14171c; }
+html[data-theme="dark"] .option-pill { background: #232a35; color: #f2f4f7; border-color: #3a424f; }
+html[data-theme="dark"] .option-pill.active { background: #d4af37; color: #14171c; }
+.qty-row { align-items: center; gap: 1rem; }
+.qty-row .qty-stepper { margin: 0; }
+.qty-row input[type="number"] { width: 4.6rem !important; text-align: center; min-height: 48px; }
+.qty-total { font-size: 1.15rem; margin-left: auto; }
+.sticky-buy { display: none; }
+@media (max-width: 820px) {
+  .sticky-buy {
+    display: flex; align-items: center; gap: 1rem;
+    position: fixed; left: .6rem; right: .6rem; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px);
+    z-index: 55; padding: .7rem .9rem; border-radius: 18px;
+    background: rgba(20,23,28,.94); color: #fff; box-shadow: 0 18px 40px rgba(0,0,0,.35);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .sticky-buy-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .sticky-buy-info strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sticky-buy-info span { color: #d4af37; font-weight: 800; }
+  .sticky-buy .btn { flex: none; min-height: 50px; }
+}
