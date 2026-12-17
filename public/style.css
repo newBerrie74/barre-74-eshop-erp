@@ -674,3 +674,8 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 @media (max-width: 680px) {
   .category-chips a { font-size: .85rem !important; padding: .42rem .8rem !important; min-height: 40px !important; }
 }
+
+/* All products heading + first chip smaller */
+.category-menu summary h2 { font-size: 1.35rem !important; }
+.category-chips a:first-child { font-size: .85rem !important; padding: .42rem .8rem !important; }
+@media (max-width: 680px) { .category-menu summary h2 { font-size: 1.25rem !important; } }
