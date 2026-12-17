@@ -682,3 +682,32 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 
 /* Mobile: no hero picture thumbnails */
 @media (max-width: 680px) { .hero-gallery, .hero-shot { display: none !important; } }
+
+/* Mobile layout redesign (header untouched) */
+@media (max-width: 680px) {
+  body { background: #f4f5f7; }
+  html[data-theme="dark"] body { background: #0d1015; }
+  main { padding: .7rem .7rem 5.5rem !important; }
+  .hero { border-radius: 20px !important; padding: 1.5rem 1.1rem !important; text-align: left !important; }
+  .hero h1, .hero p { text-align: left !important; margin-inline: 0 !important; }
+  .hero-eyebrow { text-align: left !important; }
+  .hero-actions { flex-direction: row !important; }
+  .hero-actions .btn, .hero-actions a { flex: 1; width: auto !important; font-size: .92rem; padding-inline: .5rem; }
+  .hero-checklist { text-align: left; }
+  .searchbar { margin-top: .9rem; }
+  .category-chips { justify-content: flex-start !important; margin-block: .8rem .2rem; }
+  .trust { gap: .6rem; }
+  .trust-item { border-radius: 16px !important; padding: .9rem 1rem !important; }
+  .grid { gap: .7rem !important; }
+  .grid .card { border-radius: 18px !important; box-shadow: 0 4px 16px rgba(20,23,28,.07) !important; }
+  .card-media { aspect-ratio: 1 / 1 !important; }
+  .card-body { padding: .7rem !important; gap: .25rem; }
+  .card-desc { display: none !important; }
+  .price { font-size: 1rem !important; }
+  .stock { font-size: .82rem; }
+  .card-actions { gap: .45rem; padding-top: .5rem; }
+  .card-actions input[type="number"] { height: 44px; border-radius: 12px; }
+  .card-actions .btn { min-height: 48px; border-radius: 12px !important; font-size: .92rem; }
+  section h2, .category-menu summary h2 { font-size: 1.2rem !important; }
+  footer { border-radius: 20px 20px 0 0; }
+}
