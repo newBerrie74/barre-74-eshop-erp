@@ -614,3 +614,8 @@ table { display: block; max-width: 100%; overflow-x: auto; }
     min-height: 44px;
   }
 }
+
+/* Laptop/computer only: chips wrap, nothing hidden. Mobile untouched. */
+@media (min-width: 681px) {
+  .category-chips { flex-wrap: wrap !important; overflow-x: visible !important; mask-image: none !important; -webkit-mask-image: none !important; }
+}
