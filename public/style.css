@@ -619,3 +619,9 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 @media (min-width: 681px) {
   .category-chips { flex-wrap: wrap !important; overflow-x: visible !important; mask-image: none !important; -webkit-mask-image: none !important; }
 }
+
+/* Laptop/computer chips fix v2: full-width wrapping row */
+@media (min-width: 681px) {
+  nav.category-chips { display: flex !important; flex-wrap: wrap !important; overflow: visible !important; width: 100% !important; max-width: 100% !important; justify-content: center !important; padding-right: 0 !important; mask-image: none !important; -webkit-mask-image: none !important; }
+  nav.category-chips a { flex: 0 1 auto !important; }
+}
