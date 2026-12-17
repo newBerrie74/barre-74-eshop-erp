@@ -654,3 +654,16 @@ table { display: block; max-width: 100%; overflow-x: auto; }
   .grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
 }
 
+
+/* Screenshot fixes: Aduako button, hero collage, card height */
+.aduako-fab { right: 16px !important; max-width: calc(100vw - 32px); overflow: hidden; }
+.hero { overflow: hidden !important; }
+.hero-gallery { max-width: 100%; overflow: hidden; }
+.hero-shot { max-width: 78%; }
+@media (max-width: 680px) {
+  .aduako-fab { width: auto !important; height: 56px !important; padding: 0 1rem !important; border-radius: 999px !important; }
+  .hero-gallery { height: 210px; margin-top: 1rem; }
+  .card-actions input[type="number"] { height: 48px; }
+  .card-actions .btn { min-height: 52px; }
+  .card-body h2, .card-body h3 { min-height: 0 !important; }
+}
