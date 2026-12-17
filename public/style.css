@@ -563,3 +563,16 @@ button, .btn, a { touch-action: manipulation; }
   .search-bar, .search-form { flex-wrap: wrap; }
   .search-bar input, .search-form input { flex: 1 1 100%; }
 }
+
+/* Menu panel: compact dropdown, all items reachable */
+.menu-panel {
+  left: 0 !important; right: auto !important;
+  width: min(340px, calc(100vw - 1.2rem)) !important;
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  padding: .45rem !important;
+}
+.menu-panel a { min-height: 44px !important; padding: .5rem .7rem !important; }
+@media (max-width: 680px) {
+  .menu-panel { left: .4rem !important; width: min(320px, calc(100vw - .8rem)) !important; }
+}
