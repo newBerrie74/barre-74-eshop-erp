@@ -679,3 +679,6 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 .category-menu summary h2 { font-size: 1.35rem !important; }
 .category-chips a:first-child { font-size: .85rem !important; padding: .42rem .8rem !important; }
 @media (max-width: 680px) { .category-menu summary h2 { font-size: 1.25rem !important; } }
+
+/* Mobile: no hero picture thumbnails */
+@media (max-width: 680px) { .hero-gallery, .hero-shot { display: none !important; } }
