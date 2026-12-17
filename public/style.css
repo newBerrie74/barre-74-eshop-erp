@@ -625,3 +625,31 @@ table { display: block; max-width: 100%; overflow-x: auto; }
   nav.category-chips { display: flex !important; flex-wrap: wrap !important; overflow: visible !important; width: 100% !important; max-width: 100% !important; justify-content: center !important; padding-right: 0 !important; mask-image: none !important; -webkit-mask-image: none !important; }
   nav.category-chips a { flex: 0 1 auto !important; }
 }
+
+/* Mobile UI/UX pass */
+@media (max-width: 680px) {
+  main { padding-inline: .8rem !important; }
+  .hero { padding: 1.6rem 1rem !important; border-radius: 0 0 1rem 1rem; }
+  .hero h1 { font-size: 1.75rem !important; }
+  .hero-actions { flex-direction: column; gap: .6rem; }
+  .hero-actions .btn, .hero-actions a { width: 100% !important; min-height: 52px; justify-content: center; }
+  .searchbar { flex-direction: row; gap: .5rem; margin-top: 1rem; }
+  .searchbar input[type="search"] { min-width: 0; height: 52px; font-size: 16px; }
+  .searchbar button { height: 52px; flex: none; padding-inline: 1.1rem; }
+  .trust { grid-template-columns: 1fr !important; gap: .7rem; }
+  .grid { gap: .8rem !important; }
+  .grid .card { border-radius: .9rem; }
+  .card-body { padding: .75rem !important; }
+  .card-body h2, .card-body h3 { font-size: .98rem; }
+  .price { font-size: 1.05rem; }
+  .grid .btn, .card .btn { width: 100%; min-height: 48px; }
+  section h2 { font-size: 1.25rem; }
+  footer { padding-bottom: 6rem; }
+  .aduako-fab { width: 56px; height: 56px; }
+  input, select, textarea { font-size: 16px !important; }
+  .form .btn, form .btn[type="submit"] { min-height: 52px; }
+}
+@media (max-width: 400px) {
+  .hero h1 { font-size: 1.55rem !important; }
+  .grid { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+}
