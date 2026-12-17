@@ -667,3 +667,10 @@ table { display: block; max-width: 100%; overflow-x: auto; }
   .card-actions .btn { min-height: 52px; }
   .card-body h2, .card-body h3 { min-height: 0 !important; }
 }
+
+/* Chip size fix: category chips + NEW badges compact */
+.category-chips a { font-size: .88rem !important; padding: .45rem .85rem !important; min-height: 40px; display: inline-flex; align-items: center; }
+.ribbon, .badge-new, .new-badge { font-size: .68rem !important; padding: .22rem .55rem !important; letter-spacing: .04em; }
+@media (max-width: 680px) {
+  .category-chips a { font-size: .85rem !important; padding: .42rem .8rem !important; min-height: 40px !important; }
+}
