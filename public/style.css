@@ -552,3 +552,14 @@ button, .btn, a { touch-action: manipulation; }
   .header-login { display: inline-flex !important; align-items: center; min-height: 44px; padding: 0 .25rem; }
   .topbar-right .btn { padding: .45rem .65rem !important; font-size: .92rem; }
 }
+
+/* Laptop/narrow-window fixes: chips wrap instead of hiding off-screen */
+.category-chips, .chips { flex-wrap: wrap !important; overflow-x: visible !important; }
+@media (max-width: 1100px) {
+  .trust-grid, .trust-row { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) {
+  .trust-grid, .trust-row { grid-template-columns: 1fr; }
+  .search-bar, .search-form { flex-wrap: wrap; }
+  .search-bar input, .search-form input { flex: 1 1 100%; }
+}
