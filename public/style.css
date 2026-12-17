@@ -591,3 +591,6 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 @media (max-width: 400px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Wide elements never break the page on either form factor */
+.hero, .section, .card, .summary, .form { max-width: 100%; }
