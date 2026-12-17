@@ -594,3 +594,23 @@ table { display: block; max-width: 100%; overflow-x: auto; }
 
 /* Wide elements never break the page on either form factor */
 .hero, .section, .card, .summary, .form { max-width: 100%; }
+
+/* Mobile category chips: one swipeable row, compact */
+@media (max-width: 680px) {
+  .category-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: .35rem;
+    mask-image: linear-gradient(to right, black 88%, transparent);
+    -webkit-mask-image: linear-gradient(to right, black 88%, transparent);
+  }
+  .category-chips::-webkit-scrollbar { display: none; }
+  .category-chips a, .category-chips .chip {
+    flex: none !important;
+    font-size: .95rem !important;
+    padding: .55rem 1rem !important;
+    min-height: 44px;
+  }
+}
