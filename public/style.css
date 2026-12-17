@@ -546,3 +546,9 @@ html, body { overflow-x: clip; }
 }
 img { max-width: 100%; }
 button, .btn, a { touch-action: manipulation; }
+
+/* Log in always visible in header */
+@media (max-width: 680px) {
+  .header-login { display: inline-flex !important; align-items: center; min-height: 44px; padding: 0 .25rem; }
+  .topbar-right .btn { padding: .45rem .65rem !important; font-size: .92rem; }
+}
