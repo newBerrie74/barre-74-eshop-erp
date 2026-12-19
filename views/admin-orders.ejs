@@ -9,7 +9,7 @@
         <td>#<%= o.id %></td>
         <td><%= o.customer_name %><% if (o.shipping_region) { %><br><small class="muted"><%= o.shipping_address ? o.shipping_address + ', ' : '' %><%= o.shipping_town %>, <%= o.shipping_region %><% if (o.shipping_digital_address) { %> · <%= o.shipping_digital_address %><% } %><% if (o.shipping_phone) { %> · <%= o.shipping_phone %><% } %></small><% } %></td>
         <td><%= o.items %></td>
-        <td><%= money(o.total_cents) %></td>
+        <td><%= money(o.total_cents) %><% if (o.discount_cents > 0) { %><br><small class="muted">-<%= money(o.discount_cents) %><% if (o.coupon_code) { %> (<%= o.coupon_code %>)<% } %></small><% } %></td>
         <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
         <td><span class="badge <%= o.payment_status %>"><%= o.payment_status %></span><% if (o.paystack_reference) { %><br><small class="muted"><%= o.paystack_reference %></small><% } %></td>
         <td><%= new Date(o.created_at).toLocaleDateString() %></td>
