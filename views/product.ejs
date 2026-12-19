@@ -2,6 +2,9 @@
 <a class="back-link" href="/">&larr; Back to shop</a>
 <% if (error === 'not-enough-stock') { %><p class="alert">Sorry — there isn't enough stock for that quantity.</p><% } %>
 <% if (error === 'choose-option') { %><p class="alert">Please choose an option first — pick exactly the one you want.</p><% } %>
+<% if (error === 'review-rating') { %><p class="alert">Please choose a star rating (1–5) for your review.</p><% } %>
+<% if (notice === 'review-saved') { %><p class="alert ok">Thanks — your review has been saved.</p><% } %>
+<% if (notice === 'review-deleted') { %><p class="alert ok">Your review has been deleted.</p><% } %>
 <section class="product-detail">
   <div>
     <div class="product-media">
@@ -39,6 +42,7 @@
   </div>
   <div class="product-info">
     <h1><%= product.name %></h1>
+    <% if (product.review_count > 0) { %><p class="rating-line"><span class="stars"><%= stars(product.avg_rating) %></span> <%= Number(product.avg_rating).toFixed(1) %> · <%= product.review_count %> review<%= product.review_count === 1 ? '' : 's' %> · <a href="#reviews">Read reviews</a></p><% } %>
     <p class="price"><%= money(product.price_cents) %></p>
     <% if (product.stock > 0) { %>
       <p class="stock <%= product.stock <= product.low_stock_threshold ? 'low' : 'ok' %>"><%= product.stock %> in stock<% if (product.stock <= product.low_stock_threshold) { %> — order soon<% } %></p>
@@ -75,8 +79,52 @@
         <a class="btn outline" href="/cart">View cart</a>
       </form>
     <% } %>
+    <% if (user) { %>
+      <form method="POST" action="/wishlist/toggle" class="wishlist-form">
+        <input type="hidden" name="productId" value="<%= product.id %>">
+        <input type="hidden" name="returnTo" value="/products/<%= product.id %>">
+        <button type="submit" class="heart-btn <%= wishlist.includes(product.id) ? 'saved' : '' %>"><%= wishlist.includes(product.id) ? '\u2764 Saved to wishlist' : '\u2661 Save to wishlist' %></button>
+      </form>
+    <% } else { %>
+      <p class="muted"><a href="/login">Log in</a> to save this to your wishlist or write a review.</p>
+    <% } %>
     <p class="muted">Secure checkout with MoMo or a bank card — or pay on delivery.</p>
   </div>
+</section>
+
+<section class="reviews" id="reviews">
+  <div class="section-title"><h2>Customer reviews</h2></div>
+  <% if (product.review_count > 0) { %>
+    <p class="rating-line big"><span class="stars"><%= stars(product.avg_rating) %></span> <%= Number(product.avg_rating).toFixed(1) %> out of 5 · <%= product.review_count %> review<%= product.review_count === 1 ? '' : 's' %></p>
+  <% } else { %>
+    <p class="muted">No reviews yet — be the first to review this product.</p>
+  <% } %>
+  <% reviews.forEach(function(r) { %>
+    <article class="review">
+      <p class="rating-line"><span class="stars"><%= stars(r.rating) %></span> <strong><%= r.reviewer_name %></strong>
+        <span class="muted">· <%= new Date(r.updated_at).toLocaleDateString() %></span></p>
+      <% if (r.comment) { %><p><%= r.comment %></p><% } %>
+    </article>
+  <% }) %>
+  <% if (user) { %>
+    <form method="POST" action="/products/<%= product.id %>/reviews" class="review-form">
+      <h3><%= myReview ? 'Update your review' : 'Write a review' %></h3>
+      <div class="star-picker" role="radiogroup" aria-label="Your rating">
+        <% [5,4,3,2,1].forEach(function(n) { %>
+          <label><input type="radio" name="rating" value="<%= n %>" required <%= myReview && myReview.rating === n ? 'checked' : '' %>><span><%= '\u2605'.repeat(n) %></span></label>
+        <% }) %>
+      </div>
+      <label>Your review
+        <textarea name="comment" rows="3" maxlength="1000" placeholder="What did you think of this product?"><%= myReview ? myReview.comment : '' %></textarea>
+      </label>
+      <button class="btn" type="submit"><%= myReview ? 'Update review' : 'Post review' %></button>
+    </form>
+    <% if (myReview) { %>
+      <form method="POST" action="/products/<%= product.id %>/reviews/delete" onsubmit="return confirm('Delete your review?')">
+        <button class="linklike danger" type="submit">Delete my review</button>
+      </form>
+    <% } %>
+  <% } %>
 </section>
 
 <% if (related.length) { %>
