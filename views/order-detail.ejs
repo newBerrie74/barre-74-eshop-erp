@@ -1,5 +1,5 @@
 <%- include('partials/header') %>
-<% if (placed) { %><p class="alert ok">Thanks — your order has been accepted automatically. Pay online with MoMo, card, or bank transfer — or on delivery.</p><% } %>
+<% if (placed) { %><p class="alert ok">Thanks — your order has been accepted automatically. Please complete your payment online now with MoMo, card, or bank transfer to confirm your order.</p><% } %>
 <% if (typeof paid !== 'undefined' && paid) { %><p class="alert ok">Payment confirmed — thank you! This order is paid.</p><% } %>
 <% if (typeof paymentFailed !== 'undefined' && paymentFailed) { %><p class="alert">That payment did not go through. Your order is still unpaid — you can try again below.</p><% } %>
 <% if (typeof paymentError !== 'undefined' && paymentError) { %><p class="alert"><%= paymentError %></p><% } %>
@@ -24,7 +24,7 @@
   <form method="POST" action="/orders/<%= order.id %>/pay">
     <button class="btn" type="submit">Pay now — MoMo, card or bank transfer</button>
   </form>
-  <p class="muted">Pay securely with MTN MoMo, Vodafone Cash, AirtelTigo Money, a bank debit card, or by bank transfer from your bank account (Paystack gives you an account number to transfer to). You can also pay on delivery — this order stays open either way.</p>
+  <p class="muted">Pay securely with MTN MoMo, Vodafone Cash, AirtelTigo Money, a bank debit card, or by bank transfer from your bank account (Paystack gives you an account number to transfer to). Payment is completed online before delivery — tap Pay now above to finish.</p>
 <% } %>
 <p><a href="/support">Questions about this order? Open a support ticket</a></p>
 <%- include('partials/footer') %>
