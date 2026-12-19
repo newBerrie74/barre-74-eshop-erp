@@ -23,7 +23,7 @@
 </script>
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css?v=20261216k">
+<link rel="stylesheet" href="/style.css?v=20261218a">
 <style>:root { --accent: <%= settings.accent_color || '#6d28d9' %>; }</style>
 </head>
 <body>
@@ -36,9 +36,14 @@
   <nav class="menu-panel" id="mainMenu" aria-label="Main menu">
     <a href="/"><span class="nav-icon">&#127978;</span>Shop</a>
     <a href="/#products"><span class="nav-icon">&#128230;</span>All products</a>
+    <a href="/track-order"><span class="nav-icon">&#128666;</span>Track order</a>
+    <a href="/about"><span class="nav-icon">&#8505;</span>About us</a>
+    <a href="/contact"><span class="nav-icon">&#128222;</span>Contact</a>
+    <a href="/faq"><span class="nav-icon">&#10067;</span>FAQ</a>
     <% if (user) { %>
       <a href="/account"><span class="nav-icon">&#128100;</span>My account</a>
       <a href="/orders"><span class="nav-icon">&#129534;</span>My Orders</a>
+      <a href="/wishlist"><span class="nav-icon">&#10084;</span>Wishlist</a>
       <a href="/support"><span class="nav-icon">&#127911;</span>Support</a>
       <a href="/notifications"><span class="nav-icon">&#128276;</span>Notifications<% if (unreadNotifications > 0) { %> (<%= unreadNotifications %>)<% } %></a>
       <% if (user.role === 'admin' || user.role === 'agent') { %>
@@ -49,6 +54,8 @@
         <a href="/admin/reports"><span class="nav-icon">&#128200;</span>Reports</a>
         <a href="/admin/inventory"><span class="nav-icon">&#128452;</span>Inventory</a>
         <a href="/admin/users"><span class="nav-icon">&#128101;</span>Users</a>
+        <a href="/admin/coupons"><span class="nav-icon">&#127915;</span>Coupons</a>
+        <a href="/admin/newsletter"><span class="nav-icon">&#9993;</span>Newsletter</a>
         <a href="/admin/settings"><span class="nav-icon">&#9881;</span>Settings</a>
       <% } %>
     <% } else { %>
