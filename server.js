@@ -86,7 +86,7 @@ for (const method of ['get', 'post']) {
 // Numeric route IDs only; anything else is a clean 404, not a pg error.
 for (const param of ['id', 'imageId']) {
   app.param(param, (req, res, next, value) => {
-    if (!/^\d+$/.test(String(value))) return res.status(404).send('Not found.');
+    if (!/^\d+$/.test(String(value)) || Number(value) > 2147483647) return res.status(404).send('Not found.');
     req.params[param] = parseInt(value, 10);
     next();
   });
@@ -137,6 +137,22 @@ function writeRateLimit(req, res, next) {
   next();
 }
 
+// References are barre74-<orderId>-<timestamp>, fresh per attempt, and
+// orders.paystack_reference holds only the latest. An earlier attempt
+// that actually succeeds (e.g. bank transfer landing late) must still
+// match its order, so fall back to the encoded order ID. Callers still
+// verify amount/currency/status before marking paid.
+async function orderByReference(reference) {
+  const { rows } = await pool.query(
+    'SELECT * FROM orders WHERE paystack_reference = $1', [reference]
+  );
+  if (rows[0]) return rows[0];
+  const m = /^barre74-(\d+)-\d+$/.exec(String(reference || ''));
+  if (!m || Number(m[1]) > 2147483647) return null;
+  const { rows: byId } = await pool.query('SELECT * FROM orders WHERE id = $1', [Number(m[1])]);
+  return byId[0] || null;
+}
+
 // Paystack webhook: registered BEFORE express.json() so the raw body is
 // available for HMAC signature verification. It answers 200 for events it
 // processed (or ignored) and 401 when the signature does not check out.
@@ -153,18 +169,15 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
     return res.status(400).send('Bad JSON.');
   }
   if (event.event === 'charge.success' && event.data && event.data.reference) {
-    const { rows } = await pool.query(
-      'SELECT * FROM orders WHERE paystack_reference = $1', [event.data.reference]
-    );
-    const order = rows[0];
+    const order = await orderByReference(event.data.reference);
     // Only mark paid on a verified success with the exact order amount.
     if (order && order.status !== 'cancelled' && ['unpaid', 'failed'].includes(order.payment_status) &&
         event.data.status === 'success' &&
         event.data.currency === 'GHS' &&
         event.data.amount === order.total_cents) {
       await pool.query(
-        "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
-        [order.id]
+        "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
+        [order.id, event.data.reference]
       );
     }
   }
@@ -181,26 +194,10 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
 });
 
 app.use(express.json({ limit: '100kb' }));
-// Support attachments under /uploads are private: only the ticket owner or
-// staff may fetch them. Product photos/avatars in the same folder stay public.
-app.get('/uploads/:file', async (req, res, next) => {
-  try {
-    const url = '/uploads/' + req.params.file;
-    const { rows } = await pool.query(
-      `SELECT t.user_id FROM ticket_attachments a
-       JOIN ticket_messages m ON m.id = a.message_id
-       JOIN tickets t ON t.id = m.ticket_id
-       WHERE a.url = $1 LIMIT 1`, [url]);
-    if (!rows.length) return next();
-    const uid = req.session && req.session.userId;
-    if (!uid) return res.status(403).send('Login required.');
-    if (rows[0].user_id === uid) return next();
-    const { rows: me } = await pool.query('SELECT role FROM users WHERE id = $1', [uid]);
-    if (me.length && (me[0].role === 'admin' || me[0].role === 'agent')) return next();
-    return res.status(403).send('Not your attachment.');
-  } catch (e) { return next(); }
-});
-app.use(express.static(path.join(__dirname, 'public')));
+// NOTE: express.static + the private /uploads attachment guard are
+// registered after the session middleware below — the guard needs
+// req.session to know who is asking, and must run before static files
+// are served or private attachments would be public.
 
 // Product photo uploads: files picked on the admin's phone or laptop are
 // stored in Cloudinary when CLOUDINARY_* is set (durable: photos survive
@@ -372,7 +369,7 @@ async function storeAttachments(messageId, files) {
     }
     await pool.query(
       'INSERT INTO ticket_attachments (message_id, url, file_name, mime_type) VALUES ($1, $2, $3, $4)',
-      [messageId, url, file.originalname || 'attachment', ATTACHMENT_TYPES[ext] || file.mimetype || '']
+      [messageId, url, String(file.originalname || 'attachment').replace(/[<>"'\\\u0000-\u001f\u007f]/g, '').slice(0, 200) || 'attachment', ATTACHMENT_TYPES[ext] || file.mimetype || '']
     );
   }
   return { ok: true };
@@ -421,6 +418,28 @@ app.use(session({
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   },
 }));
+
+// Support attachments under /uploads are private: only the ticket owner
+// or staff may fetch them. Product photos/avatars in the same folder
+// stay public. Fail closed: a DB error must never serve the file.
+app.get('/uploads/:file', async (req, res, next) => {
+  try {
+    const url = '/uploads/' + req.params.file;
+    const { rows } = await pool.query(
+      `SELECT t.user_id FROM ticket_attachments a
+       JOIN ticket_messages m ON m.id = a.message_id
+       JOIN tickets t ON t.id = m.ticket_id
+       WHERE a.url = $1 LIMIT 1`, [url]);
+    if (!rows.length) return next();
+    const uid = req.session && req.session.userId;
+    if (!uid) return res.status(403).send('Login required.');
+    if (rows[0].user_id === uid) return next();
+    const { rows: me } = await pool.query('SELECT role FROM users WHERE id = $1', [uid]);
+    if (me.length && (me[0].role === 'admin' || me[0].role === 'agent')) return next();
+    return res.status(403).send('Not your attachment.');
+  } catch (e) { return res.status(500).send('Could not check that file. Try again.'); }
+});
+app.use(express.static(path.join(__dirname, 'public')));
 
 // CSRF protection: every POST must carry the session token (the footer
 // script adds it to forms and fetch calls). Paystack's webhook is exempt —
@@ -624,6 +643,15 @@ function loginUser(req, user) {
   });
 }
 
+// After a password reset/change, kill the user's other sessions so a
+// stolen session doesn't survive. Current session (req.sessionID) stays.
+async function revokeOtherSessions(req, userId) {
+  await pool.query(
+    "DELETE FROM session WHERE sess->>'userId' = $1 AND sid <> $2",
+    [String(userId), req.sessionID || '']
+  ).catch(() => {});
+}
+
 async function findUserByIdentifier(identifier) {
   if (looksLikeEmail(identifier)) {
     const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [
@@ -654,6 +682,16 @@ async function issueCode(identifier, purpose, shopName) {
   if (recent.length) {
     return { ok: false, error: 'A code was just sent. Wait a minute before asking for another.' };
   }
+  // Per-identifier hourly cap (all purposes): stops code-bombing one
+  // victim from rotating IPs and burning the Brevo/Twilio quota.
+  const { rows: hourly } = await pool.query(
+    `SELECT COUNT(*)::int AS n FROM code_sends
+     WHERE identifier = $1 AND created_at > now() - interval '1 hour'`,
+    [identifier]
+  ).catch(() => ({ rows: [{ n: 0 }] }));
+  if (hourly[0] && hourly[0].n >= 10) {
+    return { ok: false, error: 'Too many codes requested. Please wait a while and try again.' };
+  }
   const code = String(crypto.randomInt(100000, 1000000));
   await pool.query('DELETE FROM verification_codes WHERE identifier = $1 AND purpose = $2', [
     identifier,
@@ -664,19 +702,24 @@ async function issueCode(identifier, purpose, shopName) {
      VALUES ($1, $2, $3, now() + interval '10 minutes')`,
     [identifier, purpose, hashCode(code)]
   );
-  // Send fully in the background: a slow mail/SMS provider must never
-  // hang registration or login (Gmail from Render can take very long,
-  // which closed connections on phones). The code is already stored,
-  // so it works whenever the message lands (10-minute expiry), and
-  // every code page has a resend option if it does not arrive.
+  pool.query('INSERT INTO code_sends (identifier) VALUES ($1)', [identifier]).catch(() => {});
+  pool.query("DELETE FROM code_sends WHERE created_at < now() - interval '1 day'").catch(() => {});
+  // Wait briefly for the send so a provider rejection (e.g. unverified
+  // sender) is surfaced instead of a false "code sent" that strands the
+  // account unverified. Cap the wait: a slow provider must not hang
+  // registration/login — the code is stored and works whenever the
+  // message lands (10-minute expiry), with resend as backup.
   const sending = looksLikeEmail(identifier)
     ? notify.sendEmailCode(identifier, code, shopName)
     : notify.sendSmsCode(identifier, code, shopName);
-  sending
-    .then((sent) => {
-      if (!sent.ok) console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
-    })
-    .catch((e) => console.error(`Could not send ${purpose} code to ${identifier}: ${e.message}`));
+  const sent = await Promise.race([
+    sending.catch((e) => ({ ok: false, error: e.message })),
+    new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+  ]);
+  if (sent && !sent.ok) {
+    console.error(`Could not send ${purpose} code to ${identifier}: ${sent.error}`);
+    return { ok: false, error: 'We could not send the code just now. Please try again in a minute.' };
+  }
   return { ok: true };
 }
 
@@ -691,15 +734,18 @@ async function checkCode(identifier, purpose, code) {
   if (!row || new Date(row.expires_at) < new Date()) {
     return { ok: false, error: 'That code has expired. Ask for a new one.' };
   }
-  if (row.attempts >= 5) {
+  // Claim one attempt atomically BEFORE comparing, so parallel guesses
+  // can't all read attempts=0 and bypass the 5-try cap.
+  const { rows: claimed } = await pool.query(
+    'UPDATE verification_codes SET attempts = attempts + 1 WHERE id = $1 AND attempts < 5 RETURNING attempts',
+    [row.id]
+  );
+  if (!claimed.length) {
     return { ok: false, error: 'Too many wrong tries. Ask for a new code.' };
   }
   const given = Buffer.from(hashCode(String(code || '').trim()));
   const stored = Buffer.from(row.code_hash);
   if (given.length !== stored.length || !crypto.timingSafeEqual(given, stored)) {
-    await pool.query('UPDATE verification_codes SET attempts = attempts + 1 WHERE id = $1', [
-      row.id,
-    ]);
     return { ok: false, error: 'That code is not right. Check it and try again.' };
   }
   await pool.query('DELETE FROM verification_codes WHERE identifier = $1 AND purpose = $2', [
@@ -743,13 +789,19 @@ app.post('/register', authRateLimit, async (req, res) => {
   if (password.length < 8) return fail('Password must be at least 8 characters.');
   if (password !== confirm) return fail('The two passwords do not match. Type them again.');
 
+  // Hash before taking the lock/client: bcrypt is slow, and holding a
+  // pool client + advisory lock through it (and through issueCode /
+  // loginUser, which need their own connections) can deadlock the pool
+  // under concurrent registrations.
+  const hash = await bcrypt.hash(password, 10);
+  const verifyChannel = channelToVerify(email, phone);
   const regClient = await pool.connect();
+  let newUser = null;
+  let role = 'customer';
   try {
     await regClient.query('SELECT pg_advisory_lock(74074)');
     const count = await regClient.query('SELECT COUNT(*)::int AS n FROM users');
-    const role = count.rows[0].n === 0 ? 'admin' : 'customer'; // first account = admin
-    const hash = await bcrypt.hash(password, 10);
-    const verifyChannel = channelToVerify(email, phone);
+    role = count.rows[0].n === 0 ? 'admin' : 'customer'; // first account = admin
     const { rows } = await regClient.query(
       `INSERT INTO users (name, first_name, middle_name, last_name, date_of_birth,
                           email, phone, email_verified, phone_verified, password_hash, role)
@@ -768,25 +820,7 @@ app.post('/register', authRateLimit, async (req, res) => {
         role,
       ]
     );
-    // Alert admins/agents (bell + email) whenever a new account is created.
-    staffIds(rows[0].id).then((ids) => notifyUsers(req, ids,
-      `New account created: ${displayName(firstName, middleName, lastName)}`,
-      `${displayName(firstName, middleName, lastName)} just created an account on ${res.locals.settings.shop_name}. Email: ${email || '—'} · Phone: ${phone || '—'}`,
-      '/admin/users')).catch(() => {});
-    if (verifyChannel) {
-      const issued = await issueCode(verifyChannel, 'register', res.locals.settings.shop_name);
-      const notice = issued.ok
-        ? `We sent a 6-digit code to ${verifyChannel}. Enter it to finish creating your account.`
-        : issued.error;
-      return res.render('verify', {
-        identifier: verifyChannel,
-        purpose: 'register',
-        error: issued.ok ? null : issued.error,
-        notice: issued.ok ? notice : null,
-      });
-    }
-    await loginUser(req, { id: rows[0].id, first_name: firstName });
-    res.redirect(role === 'admin' ? '/dashboard' : '/');
+    newUser = rows[0];
   } catch (e) {
     if (e.code === '23505') {
       return fail('That email or phone number already has an account. Try logging in.');
@@ -796,6 +830,26 @@ app.post('/register', authRateLimit, async (req, res) => {
     await regClient.query('SELECT pg_advisory_unlock(74074)').catch(() => {});
     regClient.release();
   }
+  // Client + lock released: the steps below need their own connections.
+  // Alert admins/agents (bell + email) whenever a new account is created.
+  staffIds(newUser.id).then((ids) => notifyUsers(req, ids,
+    `New account created: ${displayName(firstName, middleName, lastName)}`,
+    `${displayName(firstName, middleName, lastName)} just created an account on ${res.locals.settings.shop_name}. Email: ${email || '—'} · Phone: ${phone || '—'}`,
+    '/admin/users')).catch(() => {});
+  if (verifyChannel) {
+    const issued = await issueCode(verifyChannel, 'register', res.locals.settings.shop_name);
+    const notice = issued.ok
+      ? `We sent a 6-digit code to ${verifyChannel}. Enter it to finish creating your account.`
+      : issued.error;
+    return res.render('verify', {
+      identifier: verifyChannel,
+      purpose: 'register',
+      error: issued.ok ? null : issued.error,
+      notice: issued.ok ? notice : null,
+    });
+  }
+  await loginUser(req, { id: newUser.id, first_name: firstName });
+  res.redirect(role === 'admin' ? '/dashboard' : '/');
 });
 
 app.get('/verify', (req, res) => {
@@ -844,20 +898,13 @@ app.post('/verify/resend', authRateLimit, async (req, res) => {
     : normalizePhone(req.body.identifier);
   const purpose = req.body.purpose === 'login' ? 'login' : 'register';
   const user = await findUserByIdentifier(identifier);
-  if (!user) {
-    return res.render('verify', {
-      identifier,
-      purpose,
-      error: 'We could not find that account. Try registering again.',
-      notice: null,
-    });
-  }
-  const issued = await issueCode(identifier, purpose, res.locals.settings.shop_name);
+  // Same response whether or not the account exists (no enumeration).
+  if (user) await issueCode(identifier, purpose, res.locals.settings.shop_name);
   res.render('verify', {
     identifier,
     purpose,
-    error: issued.ok ? null : issued.error,
-    notice: issued.ok ? `A new code was sent to ${identifier}.` : null,
+    error: null,
+    notice: `If an account exists for ${identifier}, a new code is on its way.`,
   });
 });
 
@@ -885,7 +932,11 @@ app.post('/login', authRateLimit, async (req, res) => {
   if (user && user.locked_until && new Date(user.locked_until) > new Date()) {
     return fail('Too many wrong passwords. This account is locked for a few minutes — please wait and try again, or use Log in with a code.');
   }
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+  // Dummy hash for unknown users so response timing doesn't reveal
+  // whether the account exists.
+  const hashToCheck = user ? user.password_hash
+    : '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+  if (!user || !(await bcrypt.compare(password, hashToCheck))) {
     if (user) {
       await pool.query(
         `UPDATE users SET failed_login_attempts = failed_login_attempts + 1,
@@ -975,10 +1026,9 @@ app.post('/forgot-password', authRateLimit, async (req, res) => {
     );
   }
   const user = await findUserByIdentifier(identifier);
-  if (user) {
-    const issued = await issueCode(identifier, 'reset', res.locals.settings.shop_name);
-    if (!issued.ok) return render(issued.error, null);
-  }
+  // Ignore issue errors here: surfacing "code just sent" only when the
+  // account exists would reveal that it exists.
+  if (user) await issueCode(identifier, 'reset', res.locals.settings.shop_name);
   req.session.pendingReset = identifier; // same response either way
   render(null, `If an account exists for ${identifier}, a 6-digit code is on its way. Enter it below with your new password.`);
 });
@@ -996,9 +1046,12 @@ app.post('/reset-password', authRateLimit, async (req, res) => {
   if (!result.ok) return render(result.error);
   const user = await findUserByIdentifier(identifier);
   if (!user) return render('We could not find that account. Try registering instead.');
-  await pool.query('UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL WHERE id = $2', [
+  // Proving control of the inbox/phone also verifies that channel.
+  const verifiedCol = looksLikeEmail(identifier) ? 'email_verified' : 'phone_verified';
+  await pool.query(`UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL, ${verifiedCol} = TRUE WHERE id = $2`, [
     await bcrypt.hash(password, 10), user.id,
   ]);
+  await revokeOtherSessions(req, user.id);
   delete req.session.pendingReset;
   if (user.status === 'paused') return res.redirect('/login?paused=1');
   await loginUser(req, user);
@@ -1061,11 +1114,14 @@ app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res
     });
     if (!verification.verified || !verification.registrationInfo) { delete req.session.passkeyChallenge; return res.status(400).json({ error: 'Could not verify this device. Try again.' }); }
     const cred = verification.registrationInfo.credential;
-    await pool.query(
+    // Never silently transfer a credential from another account.
+    const { rowCount } = await pool.query(
       `INSERT INTO webauthn_credentials (id, user_id, public_key, counter, transports)
-       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET user_id = EXCLUDED.user_id, public_key = EXCLUDED.public_key, counter = EXCLUDED.counter`,
+       VALUES ($1,$2,$3,$4,$5) ON CONFLICT (id) DO UPDATE SET public_key = EXCLUDED.public_key, counter = EXCLUDED.counter
+       WHERE webauthn_credentials.user_id = EXCLUDED.user_id`,
       [cred.id, res.locals.user.id, Buffer.from(cred.publicKey).toString('base64url'), cred.counter,
        (req.body.response && req.body.response.transports ? req.body.response.transports.join(',') : '')]);
+    if (!rowCount) { delete req.session.passkeyChallenge; return res.status(400).json({ error: 'This device is already set up for another account.' }); }
     delete req.session.passkeyChallenge;
     res.json({ ok: true });
   } catch (e) {
@@ -1073,7 +1129,7 @@ app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res
     res.status(400).json({ error: 'Could not set up face login on this device.' });
   }
 });
-app.post('/account/shipping', requireLogin, async (req, res) => {
+app.post('/account/shipping', requireLogin, writeRateLimit, async (req, res) => {
   const shipping = parseShipping(req.body);
   if (shipping.error) return renderAccount(req, res, { error: shipping.error });
   await pool.query(`UPDATE users SET shipping_region=$1, shipping_town=$2, shipping_address=$3,
@@ -1081,12 +1137,12 @@ app.post('/account/shipping', requireLogin, async (req, res) => {
     [shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone, res.locals.user.id]);
   res.redirect('/account?saved=shipping');
 });
-app.post('/account/passkey/remove', requireLogin, async (req, res) => {
+app.post('/account/passkey/remove', requireLogin, writeRateLimit, async (req, res) => {
   await pool.query('DELETE FROM webauthn_credentials WHERE user_id = $1', [res.locals.user.id]);
   res.redirect('/account?saved=passkey-removed');
 });
 app.post('/login/passkey/options', authRateLimit, async (req, res) => {
-  const options = await generateAuthenticationOptions({ rpID: rpInfo(req).rpID, userVerification: 'preferred' });
+  const options = await generateAuthenticationOptions({ rpID: rpInfo(req).rpID, userVerification: 'required' });
   req.session.passkeyChallenge = options.challenge;
   res.json(options);
 });
@@ -1100,6 +1156,7 @@ app.post('/login/passkey/verify', authRateLimit, async (req, res) => {
       expectedChallenge: req.session.passkeyChallenge,
       expectedOrigin: rpInfo(req).origin,
       expectedRPID: rpInfo(req).rpID,
+      requireUserVerification: true,
       credential: {
         id: cred.id,
         publicKey: new Uint8Array(Buffer.from(cred.public_key, 'base64url')),
@@ -1134,7 +1191,7 @@ app.get('/account', requireLogin, async (req, res) => {
   await renderAccount(req, res, { notice: notices[req.query.saved] || null });
 });
 
-app.post('/account/profile', requireLogin, async (req, res) => {
+app.post('/account/profile', requireLogin, writeRateLimit, async (req, res) => {
   const firstName = String(req.body.first_name || '').trim().slice(0, 100);
   const middleName = String(req.body.middle_name || '').trim().slice(0, 100);
   const lastName = String(req.body.last_name || '').trim().slice(0, 100);
@@ -1164,7 +1221,7 @@ function handleAvatarUpload(req, res, next) {
     next();
   });
 }
-app.post('/account/avatar', requireLogin, handleAvatarUpload, async (req, res) => {
+app.post('/account/avatar', requireLogin, writeRateLimit, handleAvatarUpload, async (req, res) => {
   if (!req.file) return renderAccount(req, res, { error: 'Choose a photo first.' });
   const stored = await storePhoto(req.file);
   if (!stored.ok) return renderAccount(req, res, { error: stored.error });
@@ -1173,7 +1230,7 @@ app.post('/account/avatar', requireLogin, handleAvatarUpload, async (req, res) =
   await pool.query('UPDATE users SET avatar_url = $1 WHERE id = $2', [stored.url, account.id]);
   res.redirect('/account?saved=avatar');
 });
-app.post('/account/avatar/remove', requireLogin, async (req, res) => {
+app.post('/account/avatar/remove', requireLogin, writeRateLimit, async (req, res) => {
   const account = await fullUser(res.locals.user.id);
   if (account.avatar_url) removePhoto(account.avatar_url);
   await pool.query('UPDATE users SET avatar_url = NULL WHERE id = $1', [account.id]);
@@ -1217,7 +1274,7 @@ app.post('/account/contact', requireLogin, authRateLimit, async (req, res) => {
     notice: `We sent a 6-digit code to ${value}. Enter it below to confirm the change.`,
   });
 });
-app.post('/account/contact/verify', requireLogin, async (req, res) => {
+app.post('/account/contact/verify', requireLogin, writeRateLimit, async (req, res) => {
   const pending = req.session.pendingContact;
   if (!pending) return renderAccount(req, res, { error: 'Start the change again to get a new code.' });
   const result = await checkCode(pending.value, 'change', req.body.code);
@@ -1260,6 +1317,7 @@ app.post('/account/password', requireLogin, authRateLimit, async (req, res) => {
   await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
     await bcrypt.hash(next, 10), account.id,
   ]);
+  await revokeOtherSessions(req, account.id);
   res.redirect('/account?saved=password');
 });
 
@@ -1289,8 +1347,8 @@ async function ownAccountAction(req, res, action) {
   await pool.query('DELETE FROM users WHERE id = $1', [account.id]);
   return req.session.destroy(() => res.redirect('/login?deleted=1'));
 }
-app.post('/account/pause', requireLogin, (req, res) => ownAccountAction(req, res, 'pause'));
-app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, res, 'delete'));
+app.post('/account/pause', requireLogin, authRateLimit, (req, res) => ownAccountAction(req, res, 'pause'));
+app.post('/account/delete', requireLogin, authRateLimit, (req, res) => ownAccountAction(req, res, 'delete'));
 
 // ---- SEO: sitemap + robots ----------------------------------------------
 app.get('/robots.txt', (req, res) => {
@@ -1370,11 +1428,15 @@ app.get('/products/:id', async (req, res) => {
   res.locals.pageTitle = product.name;
   res.locals.pageDescription = (product.description || `${product.name} at ${res.locals.settings.shop_name} — pay securely online with MoMo, card, or bank transfer. Delivery across Ghana.`).slice(0, 300);
   res.locals.ogType = 'product';
-  res.locals.ogImage = product.image_url || '';
+  // Scrapers need absolute image URLs; local /uploads paths get the site origin.
+  const absImage = product.image_url
+    ? (product.image_url.startsWith('http') ? product.image_url : res.locals.siteUrl + product.image_url)
+    : '';
+  res.locals.ogImage = absImage;
   res.locals.productJsonLd = {
     '@context': 'https://schema.org', '@type': 'Product', name: product.name,
     description: product.description || product.name,
-    image: product.image_url ? [product.image_url] : undefined,
+    image: absImage ? [absImage] : undefined,
     offers: { '@type': 'Offer', priceCurrency: 'GHS', price: (product.price_cents / 100).toFixed(2),
       availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
       url: `${res.locals.siteUrl}/products/${product.id}` },
@@ -1388,7 +1450,7 @@ app.get('/products/:id', async (req, res) => {
 
 app.post('/cart/add', async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
-  if (!Number.isInteger(productId)) return res.redirect('/');
+  if (!Number.isInteger(productId) || productId < 1 || productId > 2147483647) return res.redirect('/');
   const qty = Math.max(1, parseInt(req.body.qty, 10) || 1);
   const { rows } = await pool.query('SELECT id, stock, options, image_url FROM products WHERE id = $1', [productId]);
   if (!rows.length) return res.redirect('/');
@@ -1650,7 +1712,7 @@ app.post('/orders/:id/pay', requireLogin, async (req, res) => {
     return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Payments are not set up yet. The shop owner needs to add the Paystack secret key (see README).'));
   }
   const reference = `barre74-${order.id}-${Date.now()}`; // fresh reference per attempt
-  const callbackUrl = `${req.protocol}://${req.get('host')}/payment/callback`;
+  const callbackUrl = `${res.locals.siteUrl}/payment/callback`;
   await pool.query('UPDATE orders SET paystack_reference = $1 WHERE id = $2', [reference, order.id]);
   const init = await paystack.initializeTransaction({
     email: (await pool.query('SELECT email FROM users WHERE id = $1', [order.user_id])).rows[0]?.email || res.locals.user.email,
@@ -1667,10 +1729,7 @@ app.post('/orders/:id/pay', requireLogin, async (req, res) => {
 app.get('/payment/callback', requireLogin, async (req, res) => {
   const reference = req.query.reference;
   if (!reference) return res.redirect('/orders');
-  const { rows } = await pool.query(
-    'SELECT * FROM orders WHERE paystack_reference = $1', [reference]
-  );
-  const order = rows[0];
+  const order = await orderByReference(reference);
   if (!order) return res.status(404).send('Order not found for this payment.');
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
   if (order.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your order.');
@@ -1678,8 +1737,8 @@ app.get('/payment/callback', requireLogin, async (req, res) => {
   const verification = await paystack.verifyTransaction(reference);
   if (paystack.isVerifiedPaid(verification, order)) {
     await pool.query(
-      "UPDATE orders SET payment_status = 'paid', paid_at = now() WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
-      [order.id]
+      "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
+      [order.id, reference]
     );
     return res.redirect(`/orders/${order.id}?paid=1`);
   }
@@ -1834,7 +1893,7 @@ app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
     const { rows: items } = await client.query('SELECT * FROM order_items WHERE order_id = $1 FOR UPDATE', [order.id]);
     let total = 0;
     for (const item of items) {
-      const qty = Math.max(0, parseInt(req.body['qty_' + item.id], 10) || 0);
+      const qty = Math.min(1000000, Math.max(0, parseInt(req.body['qty_' + item.id], 10) || 0));
       const delta = qty - item.qty;
       if (delta > 0) {
         const { rows: p } = await client.query('SELECT stock FROM products WHERE id = $1 FOR UPDATE', [item.product_id]);
@@ -2411,7 +2470,7 @@ app.get('/support/:id/presence', requireLogin, async (req, res) => {
 // Cloudinary/local URL is never exposed to the browser.
 app.get('/support/attachments/:attId', requireLogin, async (req, res) => {
   const attId = parseInt(req.params.attId, 10);
-  if (!attId) return res.status(404).send('Not found.');
+  if (!attId || attId > 2147483647) return res.status(404).send('Not found.');
   const { rows } = await pool.query(
     `SELECT a.url, a.file_name, a.mime_type, t.user_id FROM ticket_attachments a
      JOIN ticket_messages m ON m.id = a.message_id
@@ -2428,7 +2487,17 @@ app.get('/support/attachments/:attId', requireLogin, async (req, res) => {
     return res.sendFile(path.join(UPLOAD_DIR, path.basename(att.url)));
   }
   try {
-    const upstream = await fetch(att.url, { signal: AbortSignal.timeout(20000) });
+    // New attachments are Cloudinary-authenticated: fetch via a signed
+    // URL. Older public ones fall back to the stored URL.
+    const isImage = String(att.mime_type || '').startsWith('image/');
+    const signed = cloudinary.isCloudinaryUrl(att.url)
+      ? cloudinary.signedAttachmentUrl(att.url, isImage) : null;
+    let upstream = signed
+      ? await fetch(signed, { signal: AbortSignal.timeout(20000) }).catch(() => null)
+      : null;
+    if (!upstream || !upstream.ok) {
+      upstream = await fetch(att.url, { signal: AbortSignal.timeout(20000) });
+    }
     if (!upstream.ok) return res.status(502).send('Could not fetch attachment.');
     const buf = Buffer.from(await upstream.arrayBuffer());
     return res.send(buf);
@@ -2546,7 +2615,7 @@ app.get('/delivery-returns', (req, res) => res.render('delivery-returns', {}));
 app.post('/wishlist/toggle', requireLogin, writeRateLimit, async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
   const back = safeReturnTo(req.body.returnTo, '/wishlist');
-  if (!Number.isInteger(productId)) return res.redirect(back);
+  if (!Number.isInteger(productId) || productId > 2147483647) return res.redirect(back);
   const { rows } = await pool.query('SELECT id FROM products WHERE id = $1', [productId]);
   if (!rows.length) return res.redirect(back);
   const del = await pool.query(
@@ -2649,7 +2718,7 @@ app.post('/track-order', authRateLimit, async (req, res) => {
   const values = { order_id: req.body.order_id || '', identifier };
   const fail = () => res.render('track-order', { result: null, values,
     error: 'We could not find an order matching that number and email/phone. Please check and try again.' });
-  if (!Number.isInteger(orderId) || !identifier) return fail();
+  if (!Number.isInteger(orderId) || orderId > 2147483647 || !identifier) return fail();
   const { rows } = await pool.query(
     `SELECT o.*, u.email AS user_email, u.phone AS user_phone FROM orders o
      LEFT JOIN users u ON u.id = o.user_id WHERE o.id = $1`, [orderId]);
