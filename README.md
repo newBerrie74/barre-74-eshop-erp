@@ -52,9 +52,9 @@ order total exactly.
   cents, which for GHS is pesewas (1 cedi = 100 pesewas), so the order
   total goes to Paystack unchanged.
 - **Paying:** on **My Orders** or an order page, an unpaid order shows a
-  **Pay now** button. Orders can still be placed unpaid (for example pay
-  on delivery) — payment is a separate step, and the host can still
-  accept, edit or cancel an unpaid order.
+  **Pay now** button. Checkout directs the customer to pay online (MoMo, card, or bank
+  transfer) — payment is completed online before delivery, and the host
+  can still accept, edit or cancel an unpaid order.
 - **Payment status:** every order carries `unpaid`, `paid` or `failed`,
   shown on the host dashboard (paid/unpaid counts and paid revenue), the
   admin order list and detail pages, and the customer's My Orders page.
