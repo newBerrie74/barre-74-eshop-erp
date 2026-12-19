@@ -447,6 +447,9 @@ app.use(async (req, res, next) => {
   res.locals.greet = req.session.greet || null;
   delete req.session.greet;
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'GHS');
+  res.locals.stars = (n) => '★★★★★'.slice(0, Math.max(0, Math.min(5, Math.round(Number(n) || 0)))) + '☆☆☆☆☆'.slice(0, 5 - Math.max(0, Math.min(5, Math.round(Number(n) || 0))));
+  res.locals.currentPath = req.path;
+  res.locals.newsletterJoined = req.query.newsletter === 'joined';
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   // Cart item count for the header badge (no database hit: the cart lives
   // in the session).
@@ -506,6 +509,36 @@ async function cartDetail(req) {
     req.session.cart = items.filter((i) => alive.has(i.productId));
   }
   return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0) };
+}
+
+const RATING_COLS = `, (SELECT COALESCE(AVG(rating),0) FROM reviews WHERE product_id = products.id) AS avg_rating,
+  (SELECT COUNT(*)::int FROM reviews WHERE product_id = products.id) AS review_count`;
+const RATING_COLS_P = `, (SELECT COALESCE(AVG(rating),0) FROM reviews WHERE product_id = p.id) AS avg_rating,
+  (SELECT COUNT(*)::int FROM reviews WHERE product_id = p.id) AS review_count`;
+async function wishlistIds(req) {
+  if (!req.session || !req.session.userId) return [];
+  const { rows } = await pool.query('SELECT product_id FROM wishlists WHERE user_id = $1', [req.session.userId]);
+  return rows.map((r) => r.product_id);
+}
+function safeReturnTo(value, fallback) {
+  const v = String(value || '');
+  return (v.startsWith('/') && !v.startsWith('//')) ? v : fallback;
+}
+// Validate a coupon against a cart total. Returns {coupon, discount} or {error}.
+// `db` is pool or a transaction client; checkout passes its client + lock.
+async function validateCoupon(db, code, totalCents, lock) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return { error: 'Enter a coupon code.' };
+  const { rows } = await db.query(
+    `SELECT * FROM coupons WHERE code = $1${lock ? ' FOR UPDATE' : ''}`, [clean]);
+  const c = rows[0];
+  if (!c || !c.active) return { error: 'That coupon code is not valid.' };
+  if (c.expires_at && new Date(c.expires_at) < new Date()) return { error: 'That coupon has expired.' };
+  if (c.max_uses != null && c.used_count >= c.max_uses) return { error: 'That coupon has reached its usage limit.' };
+  if (totalCents < c.min_cents) return { error: `That coupon needs a minimum order of ${money(c.min_cents, 'GHS')}.` };
+  let discount = c.kind === 'percent' ? Math.floor(totalCents * Math.min(c.value, 100) / 100) : c.value;
+  discount = Math.max(0, Math.min(discount, totalCents));
+  return { coupon: c, discount };
 }
 
 // ---- auth ----------------------------------------------------------------
@@ -1261,14 +1294,14 @@ app.get('/', async (req, res) => {
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { rows: products } = await pool.query(
-    `SELECT * FROM products ${where} ORDER BY created_at DESC LIMIT 500`, params
+    `SELECT products.* ${RATING_COLS} FROM products ${where} ORDER BY created_at DESC LIMIT 500`, params
   );
   const cart = await cartDetail(req);
   let topProducts = [];
   let recentOrders = [];
   if (!q && !category) {
     const top = await pool.query(
-      `SELECT p.*, COALESCE(SUM(oi.qty), 0) AS sold
+      `SELECT p.*, COALESCE(SUM(oi.qty), 0) AS sold ${RATING_COLS_P}
        FROM products p LEFT JOIN order_items oi ON oi.product_id = p.id
        AND oi.order_id IN (SELECT id FROM orders WHERE status <> 'cancelled')
        GROUP BY p.id ORDER BY sold DESC, p.created_at DESC LIMIT 4`);
@@ -1281,20 +1314,27 @@ app.get('/', async (req, res) => {
       recentOrders = ro.rows;
     }
   }
-  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory, topProducts, recentOrders });
+  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory, topProducts, recentOrders, wishlist: await wishlistIds(req) });
 });
 
 // Product detail page: big photo, description, stock and quantity picker.
 app.get('/products/:id', async (req, res) => {
-  const { rows } = await pool.query('SELECT * FROM products WHERE id = $1', [req.params.id]);
+  const { rows } = await pool.query(`SELECT products.* ${RATING_COLS} FROM products WHERE id = $1`, [req.params.id]);
   const product = rows[0];
   if (!product) return res.status(404).send('Product not found.');
   const { rows: related } = await pool.query(
-    'SELECT * FROM products WHERE id != $1 ORDER BY created_at DESC LIMIT 4', [product.id]
+    `SELECT products.* ${RATING_COLS} FROM products WHERE id != $1 ORDER BY created_at DESC LIMIT 4`, [product.id]
   );
   const images = await productImages(product.id);
   const cart = await cartDetail(req);
-  res.render('product', { product, related, images, cart, error: req.query.error || null });
+  const { rows: reviews } = await pool.query(
+    `SELECT r.*, u.name AS reviewer_name FROM reviews r JOIN users u ON u.id = r.user_id
+     WHERE r.product_id = $1 ORDER BY r.updated_at DESC LIMIT 100`, [product.id]);
+  const myReview = (req.session && req.session.userId)
+    ? reviews.find((r) => r.user_id === req.session.userId) || null : null;
+  res.render('product', { product, related, images, cart, reviews, myReview,
+    wishlist: await wishlistIds(req), error: req.query.error || null,
+    notice: req.query.notice || null });
 });
 
 app.post('/cart/add', async (req, res) => {
@@ -1352,7 +1392,15 @@ app.get('/cart', async (req, res) => {
       [res.locals.user.id]);
     savedShipping = rows[0] || null;
   }
-  res.render('cart', { cart, error: req.query.error || null, regions: GHANA_REGIONS, savedShipping });
+  let couponInfo = null;
+  if (req.session.couponCode && cart.lines.length) {
+    const v = await validateCoupon(pool, req.session.couponCode, cart.total, false);
+    couponInfo = v.error ? { code: req.session.couponCode, error: v.error }
+      : { code: v.coupon.code, discount: v.discount };
+    if (v.error) delete req.session.couponCode;
+  }
+  res.render('cart', { cart, error: req.query.error || null, regions: GHANA_REGIONS, savedShipping,
+    couponInfo, couponMsg: req.query.coupon || null });
 });
 
 function sameLine(i, req) {
@@ -1425,12 +1473,25 @@ app.post('/checkout', requireLogin, async (req, res) => {
       line.price_cents = fresh.get(line.id).price_cents;
       total += line.price_cents * line.qty;
     }
+    // Coupon re-validated server-side inside the transaction (never trust client).
+    let couponCode = '';
+    let discountCents = 0;
+    if (req.session.couponCode) {
+      const v = await validateCoupon(client, req.session.couponCode, total, true);
+      if (v.error) throw new Error(v.error + ' Please remove the coupon and try again.');
+      couponCode = v.coupon.code;
+      discountCents = v.discount;
+      total -= discountCents;
+      await client.query('UPDATE coupons SET used_count = used_count + 1 WHERE id = $1', [v.coupon.id]);
+    }
     const { rows: orderRows } = await client.query(
       `INSERT INTO orders (user_id, customer_name, status, total_cents,
-         shipping_region, shipping_town, shipping_address, shipping_digital_address, shipping_phone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+         shipping_region, shipping_town, shipping_address, shipping_digital_address, shipping_phone,
+         coupon_code, discount_cents)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [res.locals.user.id, res.locals.user.name, 'accepted', total,
-       shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone] // auto-accepted on checkout
+       shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone,
+       couponCode, discountCents] // auto-accepted on checkout
     );
     const orderId = orderRows[0].id;
     for (const line of cart.lines) {
@@ -1442,6 +1503,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
     }
     await client.query('COMMIT');
     req.session.cart = [];
+    delete req.session.couponCode;
     delete req.session.checkingOut;
     // Remember the address for next time.
     pool.query(`UPDATE users SET shipping_region=$1, shipping_town=$2, shipping_address=$3,
@@ -2412,6 +2474,148 @@ app.post('/api/assistant', assistantRateLimit, async (req, res) => {
     message, res.locals.settings,
     res.locals.user ? res.locals.user.id : null);
   res.json({ reply, name: 'Aduako' });
+});
+
+
+// ---- info pages, wishlist, reviews, coupons, tracking, newsletter (2026-12-18) ----
+app.get('/about', (req, res) => res.render('about', {}));
+app.get('/contact', (req, res) => res.render('contact', {}));
+app.get('/faq', (req, res) => res.render('faq', {}));
+app.get('/delivery-returns', (req, res) => res.render('delivery-returns', {}));
+
+app.post('/wishlist/toggle', requireLogin, async (req, res) => {
+  const productId = parseInt(req.body.productId, 10);
+  const back = safeReturnTo(req.body.returnTo, '/wishlist');
+  if (!Number.isInteger(productId)) return res.redirect(back);
+  const { rows } = await pool.query('SELECT id FROM products WHERE id = $1', [productId]);
+  if (!rows.length) return res.redirect(back);
+  const del = await pool.query(
+    'DELETE FROM wishlists WHERE user_id = $1 AND product_id = $2', [res.locals.user.id, productId]);
+  if (!del.rowCount) {
+    await pool.query(
+      'INSERT INTO wishlists (user_id, product_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [res.locals.user.id, productId]);
+  }
+  res.redirect(back);
+});
+app.get('/wishlist', requireLogin, async (req, res) => {
+  const { rows: items } = await pool.query(
+    `SELECT products.* ${RATING_COLS} FROM wishlists
+     JOIN products ON products.id = wishlists.product_id
+     WHERE wishlists.user_id = $1 ORDER BY wishlists.created_at DESC LIMIT 200`,
+    [res.locals.user.id]);
+  res.render('wishlist', { items });
+});
+
+app.post('/products/:id/reviews', requireLogin, async (req, res) => {
+  const productId = parseInt(req.params.id, 10);
+  const rating = parseInt(req.body.rating, 10);
+  const comment = String(req.body.comment || '').trim().slice(0, 1000);
+  if (!Number.isInteger(productId) || !(rating >= 1 && rating <= 5)) {
+    return res.redirect(`/products/${productId}?error=review-rating`);
+  }
+  const { rows } = await pool.query('SELECT id FROM products WHERE id = $1', [productId]);
+  if (!rows.length) return res.status(404).send('Product not found.');
+  await pool.query(
+    `INSERT INTO reviews (user_id, product_id, rating, comment) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id, product_id)
+     DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, updated_at = now()`,
+    [res.locals.user.id, productId, rating, comment]);
+  res.redirect(`/products/${productId}?notice=review-saved#reviews`);
+});
+app.post('/products/:id/reviews/delete', requireLogin, async (req, res) => {
+  const productId = parseInt(req.params.id, 10);
+  await pool.query('DELETE FROM reviews WHERE user_id = $1 AND product_id = $2',
+    [res.locals.user.id, productId]);
+  res.redirect(`/products/${productId}?notice=review-deleted#reviews`);
+});
+
+app.post('/cart/coupon', async (req, res) => {
+  if (String(req.body.action || '') === 'remove') {
+    delete req.session.couponCode;
+    return res.redirect('/cart?coupon=removed');
+  }
+  const cart = await cartDetail(req);
+  const v = await validateCoupon(pool, req.body.code, cart.total, false);
+  if (v.error) return res.redirect('/cart?coupon=' + encodeURIComponent(v.error));
+  req.session.couponCode = v.coupon.code;
+  res.redirect('/cart?coupon=applied');
+});
+
+app.get('/admin/coupons', requireAdmin, async (req, res) => {
+  const { rows: coupons } = await pool.query('SELECT * FROM coupons ORDER BY created_at DESC LIMIT 200');
+  res.render('admin-coupons', { coupons, error: req.query.error || null, notice: req.query.notice || null });
+});
+app.post('/admin/coupons', requireAdmin, async (req, res) => {
+  const code = String(req.body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+  const kind = req.body.kind === 'fixed' ? 'fixed' : 'percent';
+  const rawValue = parseFloat(req.body.value);
+  const value = kind === 'percent' ? Math.round(rawValue) : Math.round(rawValue * 100);
+  const minCents = Math.max(0, Math.round((parseFloat(req.body.min_amount) || 0) * 100));
+  const maxUses = parseInt(req.body.max_uses, 10);
+  const expires = String(req.body.expires_at || '').trim();
+  if (!code || !(value > 0) || (kind === 'percent' && value > 100)) {
+    return res.redirect('/admin/coupons?error=' + encodeURIComponent('Enter a code and a valid value (percent 1-100, or a GHS amount).'));
+  }
+  try {
+    await pool.query(
+      `INSERT INTO coupons (code, kind, value, active, min_cents, expires_at, max_uses)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [code, kind, value, req.body.active !== 'off', minCents,
+       expires ? new Date(expires + 'T23:59:59') : null,
+       Number.isInteger(maxUses) && maxUses > 0 ? maxUses : null]);
+  } catch (e) {
+    return res.redirect('/admin/coupons?error=' + encodeURIComponent('That code already exists.'));
+  }
+  res.redirect('/admin/coupons?notice=created');
+});
+app.post('/admin/coupons/:id/toggle', requireAdmin, async (req, res) => {
+  await pool.query('UPDATE coupons SET active = NOT active WHERE id = $1', [parseInt(req.params.id, 10)]);
+  res.redirect('/admin/coupons?notice=updated');
+});
+app.post('/admin/coupons/:id/delete', requireAdmin, async (req, res) => {
+  await pool.query('DELETE FROM coupons WHERE id = $1', [parseInt(req.params.id, 10)]);
+  res.redirect('/admin/coupons?notice=deleted');
+});
+
+app.get('/track-order', (req, res) => res.render('track-order', { result: null, error: null, values: {} }));
+app.post('/track-order', authRateLimit, async (req, res) => {
+  const orderId = parseInt(String(req.body.order_id || '').replace(/[^0-9]/g, ''), 10);
+  const identifier = String(req.body.identifier || '').trim();
+  const values = { order_id: req.body.order_id || '', identifier };
+  const fail = () => res.render('track-order', { result: null, values,
+    error: 'We could not find an order matching that number and email/phone. Please check and try again.' });
+  if (!Number.isInteger(orderId) || !identifier) return fail();
+  const { rows } = await pool.query(
+    `SELECT o.*, u.email AS user_email, u.phone AS user_phone FROM orders o
+     LEFT JOIN users u ON u.id = o.user_id WHERE o.id = $1`, [orderId]);
+  const order = rows[0];
+  if (!order) return fail();
+  const digits = (v) => String(v || '').replace(/\D/g, '');
+  const idDigits = digits(identifier);
+  const emailMatch = order.user_email && identifier.toLowerCase() === order.user_email.toLowerCase();
+  const phoneMatch = idDigits.length >= 9 && [order.user_phone, order.shipping_phone]
+    .some((ph) => { const d = digits(ph); return d && (d === idDigits || d.endsWith(idDigits.slice(-9))); });
+  if (!emailMatch && !phoneMatch) return fail();
+  const { rows: items } = await pool.query(
+    'SELECT name, price_cents, qty, selected_option FROM order_items WHERE order_id = $1', [orderId]);
+  res.render('track-order', { result: { order, items }, error: null, values });
+});
+
+app.post('/newsletter', authRateLimit, async (req, res) => {
+  const email = normalizeEmail(req.body.email);
+  const back = safeReturnTo(req.body.returnTo, '/');
+  if (!email || !looksLikeEmail(email)) {
+    return res.redirect(back + (back.includes('?') ? '&' : '?') + 'newsletter=invalid');
+  }
+  await pool.query(
+    'INSERT INTO newsletter_subscribers (email) VALUES ($1) ON CONFLICT (email) DO NOTHING', [email]);
+  res.redirect(back + (back.includes('?') ? '&' : '?') + 'newsletter=joined');
+});
+app.get('/admin/newsletter', requireAdmin, async (req, res) => {
+  const { rows: subscribers } = await pool.query(
+    'SELECT * FROM newsletter_subscribers ORDER BY created_at DESC LIMIT 500');
+  res.render('admin-newsletter', { subscribers });
 });
 
 // ---- errors & start ----------------------------------------------------------
