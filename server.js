@@ -120,6 +120,23 @@ function authRateLimit(req, res, next) {
   next();
 }
 
+// Looser limiter for logged-in write actions (wishlist, reviews, support).
+const writeAttempts = new Map();
+function writeRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const hits = (writeAttempts.get(key) || []).filter((t) => now - t < 15 * 60 * 1000);
+  if (hits.length >= 120) return res.status(429).send('Too many requests. Please wait a few minutes and try again.');
+  hits.push(now);
+  writeAttempts.set(key, hits);
+  if (writeAttempts.size > 5000) {
+    for (const [k, v] of writeAttempts) {
+      if (!v.some((t) => now - t < 15 * 60 * 1000)) writeAttempts.delete(k);
+    }
+  }
+  next();
+}
+
 // Paystack webhook: registered BEFORE express.json() so the raw body is
 // available for HMAC signature verification. It answers 200 for events it
 // processed (or ignored) and 401 when the signature does not check out.
@@ -523,7 +540,7 @@ async function wishlistIds(req) {
 }
 function safeReturnTo(value, fallback) {
   const v = String(value || '');
-  return (v.startsWith('/') && !v.startsWith('//')) ? v : fallback;
+  return (v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') && !/[\u0000-\u0020]/.test(v)) ? v : fallback;
 }
 // Validate a coupon against a cart total. Returns {coupon, discount} or {error}.
 // `db` is pool or a transaction client; checkout passes its client + lock.
@@ -701,9 +718,9 @@ function channelToVerify(email, phone) {
 
 app.get('/register', (req, res) => res.render('register', { error: null, values: {} }));
 app.post('/register', authRateLimit, async (req, res) => {
-  const firstName = String(req.body.first_name || '').trim();
-  const middleName = String(req.body.middle_name || '').trim();
-  const lastName = String(req.body.last_name || '').trim();
+  const firstName = String(req.body.first_name || '').trim().slice(0, 100);
+  const middleName = String(req.body.middle_name || '').trim().slice(0, 100);
+  const lastName = String(req.body.last_name || '').trim().slice(0, 100);
   const dob = validDob(req.body.date_of_birth);
   const email = normalizeEmail(req.body.email);
   const phone = combinePhone(req.body.phone_country, req.body.phone);
@@ -1042,7 +1059,7 @@ app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res
       expectedOrigin: rpInfo(req).origin,
       expectedRPID: rpInfo(req).rpID,
     });
-    if (!verification.verified || !verification.registrationInfo) return res.status(400).json({ error: 'Could not verify this device. Try again.' });
+    if (!verification.verified || !verification.registrationInfo) { delete req.session.passkeyChallenge; return res.status(400).json({ error: 'Could not verify this device. Try again.' }); }
     const cred = verification.registrationInfo.credential;
     await pool.query(
       `INSERT INTO webauthn_credentials (id, user_id, public_key, counter, transports)
@@ -1052,6 +1069,7 @@ app.post('/account/passkey/verify', requireLogin, authRateLimit, async (req, res
     delete req.session.passkeyChallenge;
     res.json({ ok: true });
   } catch (e) {
+    delete req.session.passkeyChallenge;
     res.status(400).json({ error: 'Could not set up face login on this device.' });
   }
 });
@@ -1117,9 +1135,9 @@ app.get('/account', requireLogin, async (req, res) => {
 });
 
 app.post('/account/profile', requireLogin, async (req, res) => {
-  const firstName = String(req.body.first_name || '').trim();
-  const middleName = String(req.body.middle_name || '').trim();
-  const lastName = String(req.body.last_name || '').trim();
+  const firstName = String(req.body.first_name || '').trim().slice(0, 100);
+  const middleName = String(req.body.middle_name || '').trim().slice(0, 100);
+  const lastName = String(req.body.last_name || '').trim().slice(0, 100);
   const dob = validDob(req.body.date_of_birth);
   if (!firstName || !lastName) {
     return renderAccount(req, res, { error: 'First name and last name are required.' });
@@ -1164,7 +1182,7 @@ app.post('/account/avatar/remove', requireLogin, async (req, res) => {
 
 // Change email/phone: a code goes to the NEW address/number and the change
 // only applies once that code is entered.
-app.post('/account/contact', requireLogin, async (req, res) => {
+app.post('/account/contact', requireLogin, authRateLimit, async (req, res) => {
   const field = req.body.field === 'phone' ? 'phone' : 'email';
   const value = field === 'email' ? normalizeEmail(req.body.value) : combinePhone(req.body.phone_country, req.body.value);
   const account = await fullUser(res.locals.user.id);
@@ -1225,7 +1243,7 @@ app.post('/account/contact/cancel', requireLogin, (req, res) => {
   res.redirect('/account');
 });
 
-app.post('/account/password', requireLogin, async (req, res) => {
+app.post('/account/password', requireLogin, authRateLimit, async (req, res) => {
   const account = await fullUser(res.locals.user.id);
   const current = String(req.body.current_password || '');
   const next = String(req.body.new_password || '');
@@ -1482,7 +1500,14 @@ app.post('/checkout', requireLogin, async (req, res) => {
   req.session.checkingOut = true;
   const savedCart = req.session.cart;
   req.session.cart = [];
-  const client = await pool.connect();
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (e) {
+    req.session.cart = savedCart;
+    delete req.session.checkingOut;
+    return res.redirect('/cart?error=' + encodeURIComponent('Checkout is temporarily unavailable. Please try again in a moment.'));
+  }
   try {
     await client.query('BEGIN');
     // Aggregate per product (same product can be several cart lines) and
@@ -1516,13 +1541,14 @@ app.post('/checkout', requireLogin, async (req, res) => {
       await client.query('UPDATE coupons SET used_count = used_count + 1 WHERE id = $1', [v.coupon.id]);
     }
     const { rows: orderRows } = await client.query(
-      `INSERT INTO orders (user_id, customer_name, status, total_cents,
+      `INSERT INTO orders (user_id, customer_name, status, total_cents, payment_status, paid_at,
          shipping_region, shipping_town, shipping_address, shipping_digital_address, shipping_phone,
          coupon_code, discount_cents)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+       VALUES ($1, $2, $3, $4, $12, $13, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
       [res.locals.user.id, res.locals.user.name, 'accepted', total,
        shipping.region, shipping.town, shipping.address, shipping.digital, shipping.phone,
-       couponCode, discountCents] // auto-accepted on checkout
+       couponCode, discountCents,
+       total <= 0 ? 'paid' : 'unpaid', total <= 0 ? new Date() : null] // auto-accepted; 100% coupon = nothing to pay
     );
     const orderId = orderRows[0].id;
     for (const line of cart.lines) {
@@ -1802,8 +1828,8 @@ app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
     if (!order) throw new Error('Order not found.');
-    if (order.payment_status === 'paid' || ['cancelled', 'completed'].includes(order.status)) {
-      throw new Error('Paid, cancelled, or completed orders cannot be edited. Refund or cancel from the orders list instead.');
+    if (['paid', 'refund_pending'].includes(order.payment_status) || ['cancelled', 'completed'].includes(order.status)) {
+      throw new Error('Paid, refund-pending, cancelled, or completed orders cannot be edited. Refund or cancel from the orders list instead.');
     }
     const { rows: items } = await client.query('SELECT * FROM order_items WHERE order_id = $1 FOR UPDATE', [order.id]);
     let total = 0;
@@ -1825,9 +1851,12 @@ app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
       }
     }
     const status = ['pending', 'accepted'].includes(req.body.status) ? req.body.status : order.status;
+    // Keep any coupon discount (capped at the new subtotal) instead of
+    // silently restoring the full price on edit.
+    const discount = Math.min(order.discount_cents || 0, total);
     await client.query(
-      'UPDATE orders SET customer_name = $1, status = $2, total_cents = $3 WHERE id = $4',
-      [req.body.customer_name || order.customer_name, status, total, order.id]
+      'UPDATE orders SET customer_name = $1, status = $2, total_cents = $3, discount_cents = $4 WHERE id = $5',
+      [String(req.body.customer_name || order.customer_name).slice(0, 200), status, total - discount, discount, order.id]
     );
     await client.query('COMMIT');
     res.redirect('/admin/orders');
@@ -1848,7 +1877,7 @@ app.post('/admin/orders/:id/delete', requireAdmin, async (req, res) => {
     await client.query('BEGIN');
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
-    if (order && order.payment_status === 'paid') throw new Error('Paid orders cannot be deleted; refund first.');
+    if (order && ['paid', 'refund_pending'].includes(order.payment_status)) throw new Error('Paid or refund-pending orders cannot be deleted; refund first.');
     if (order && ['pending', 'accepted'].includes(order.status)) {
       const { rows: items } = await client.query('SELECT product_id, qty FROM order_items WHERE order_id = $1', [order.id]);
       for (const item of items) {
@@ -1926,7 +1955,7 @@ app.post('/admin/inventory/add', requireAdmin, handleUpload, async (req, res) =>
   }
   const { rows } = await pool.query(
     'INSERT INTO products (name, description, price_cents, stock, low_stock_threshold, image_url, category, subcategory, options) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
-    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim()]
+    [name.trim(), description || '', Math.min(100000000, Math.max(0, Math.round((parseFloat(price) || 0) * 100))), Math.min(1000000, Math.max(0, parseInt(stock, 10) || 0)), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim()]
   );
   const productId = rows[0].id;
   for (let i = 0; i < extras.urls.length; i++) {
@@ -1966,7 +1995,7 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8, options=$9 WHERE id=$10',
-    [name.trim(), description || '', Math.max(0, Math.round((parseFloat(price) || 0) * 100)), Math.max(0, parseInt(stock, 10) || 0), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim(), req.params.id]
+    [name.trim(), description || '', Math.min(100000000, Math.max(0, Math.round((parseFloat(price) || 0) * 100))), Math.min(1000000, Math.max(0, parseInt(stock, 10) || 0)), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim(), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
@@ -2067,11 +2096,11 @@ app.post('/admin/users/:id/role', requireAdmin, async (req, res) => {
 app.get('/admin/settings', requireAdmin, (req, res) => res.render('settings', {}));
 app.post('/admin/settings', requireAdmin, async (req, res) => {
   await setSettings({
-    shop_name: req.body.shop_name || 'Barre 74 E-Shop',
-    tagline: req.body.tagline || '',
+    shop_name: String(req.body.shop_name || 'Barre 74 E-Shop').slice(0, 100),
+    tagline: String(req.body.tagline || '').slice(0, 200),
     currency: paystack.isConfigured() ? 'GHS' : (req.body.currency || 'GHS').toUpperCase().slice(0, 3),
     accent_color: /^#[0-9a-fA-F]{6}$/.test(req.body.accent_color || '') ? req.body.accent_color : '#9a7b1e',
-    announcement: req.body.announcement || '',
+    announcement: String(req.body.announcement || '').slice(0, 300),
     default_mode: ['auto', 'light', 'dark'].includes(req.body.default_mode)
       ? req.body.default_mode : 'auto',
   });
@@ -2146,9 +2175,9 @@ app.get('/support', requireLogin, async (req, res) => {
   res.render('tickets', { tickets, isStaff });
 });
 
-app.post('/support/new', requireLogin, handleAttachmentUpload, async (req, res) => {
-  const subject = typeof req.body.subject === 'string' ? req.body.subject : '';
-  const message = typeof req.body.message === 'string' ? req.body.message : '';
+app.post('/support/new', requireLogin, writeRateLimit, handleAttachmentUpload, async (req, res) => {
+  const subject = typeof req.body.subject === 'string' ? req.body.subject.slice(0, 200) : '';
+  const message = typeof req.body.message === 'string' ? req.body.message.slice(0, 5000) : '';
   if (!subject.trim() || (!message.trim() && !(req.files && req.files.length))) return res.redirect('/support');
   const { rows } = await pool.query(
     'INSERT INTO tickets (user_id, subject, status) VALUES ($1, $2, $3) RETURNING id',
@@ -2196,7 +2225,7 @@ app.get('/support/:id', requireLogin, async (req, res) => {
   res.render('ticket-detail', { ticket, messages, staff, isStaff, draft: null });
 });
 
-app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req, res) => {
+app.post('/support/:id/reply', requireLogin, writeRateLimit, handleAttachmentUpload, async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM tickets WHERE id = $1', [req.params.id]);
   const ticket = rows[0];
   if (!ticket) return res.status(404).send('Ticket not found.');
@@ -2206,7 +2235,7 @@ app.post('/support/:id/reply', requireLogin, handleAttachmentUpload, async (req,
   if ((req.body.body && req.body.body.trim()) || hasFiles) {
     const { rows: msgRows } = await pool.query(
       'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3) RETURNING id',
-      [ticket.id, res.locals.user.id, (req.body.body || '').trim()]
+      [ticket.id, res.locals.user.id, String(req.body.body || '').trim().slice(0, 5000)]
     );
     const storedReply = await storeAttachments(msgRows[0].id, req.files);
     if (!storedReply.ok) return res.status(400).send(`${storedReply.error} <a href="/support/${ticket.id}">Back to the ticket</a>`);
@@ -2393,10 +2422,10 @@ app.get('/support/attachments/:attId', requireLogin, async (req, res) => {
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
   if (!isStaff && att.user_id !== res.locals.user.id) return res.status(403).send('Not your attachment.');
   res.set('Content-Type', att.mime_type || 'application/octet-stream');
-  res.set('Content-Disposition', 'inline; filename="' + String(att.file_name || 'attachment').replace(/["\\]/g, '') + '"');
+  res.set('Content-Disposition', 'inline; filename="' + String(att.file_name || 'attachment').replace(/["\\\u0000-\u001f\u007f]/g, '') + '"');
   res.set('Cache-Control', 'private, no-store');
   if (att.url.startsWith('/uploads/')) {
-    return res.sendFile(path.join(__dirname, 'public', att.url));
+    return res.sendFile(path.join(UPLOAD_DIR, path.basename(att.url)));
   }
   try {
     const upstream = await fetch(att.url, { signal: AbortSignal.timeout(20000) });
@@ -2514,7 +2543,7 @@ app.get('/contact', (req, res) => res.render('contact', {}));
 app.get('/faq', (req, res) => res.render('faq', {}));
 app.get('/delivery-returns', (req, res) => res.render('delivery-returns', {}));
 
-app.post('/wishlist/toggle', requireLogin, async (req, res) => {
+app.post('/wishlist/toggle', requireLogin, writeRateLimit, async (req, res) => {
   const productId = parseInt(req.body.productId, 10);
   const back = safeReturnTo(req.body.returnTo, '/wishlist');
   if (!Number.isInteger(productId)) return res.redirect(back);
@@ -2538,7 +2567,7 @@ app.get('/wishlist', requireLogin, async (req, res) => {
   res.render('wishlist', { items });
 });
 
-app.post('/products/:id/reviews', requireLogin, async (req, res) => {
+app.post('/products/:id/reviews', requireLogin, writeRateLimit, async (req, res) => {
   const productId = parseInt(req.params.id, 10);
   const rating = parseInt(req.body.rating, 10);
   const comment = String(req.body.comment || '').trim().slice(0, 1000);
@@ -2554,19 +2583,20 @@ app.post('/products/:id/reviews', requireLogin, async (req, res) => {
     [res.locals.user.id, productId, rating, comment]);
   res.redirect(`/products/${productId}?notice=review-saved#reviews`);
 });
-app.post('/products/:id/reviews/delete', requireLogin, async (req, res) => {
+app.post('/products/:id/reviews/delete', requireLogin, writeRateLimit, async (req, res) => {
   const productId = parseInt(req.params.id, 10);
   await pool.query('DELETE FROM reviews WHERE user_id = $1 AND product_id = $2',
     [res.locals.user.id, productId]);
   res.redirect(`/products/${productId}?notice=review-deleted#reviews`);
 });
 
-app.post('/cart/coupon', async (req, res) => {
+app.post('/cart/coupon', authRateLimit, async (req, res) => {
   if (String(req.body.action || '') === 'remove') {
     delete req.session.couponCode;
     return res.redirect('/cart?coupon=removed');
   }
   const cart = await cartDetail(req);
+  if (!cart.lines.length) return res.redirect('/cart?coupon=' + encodeURIComponent('Add something to your cart first.'));
   const v = await validateCoupon(pool, req.body.code, cart.total, false);
   if (v.error) return res.redirect('/cart?coupon=' + encodeURIComponent(v.error));
   req.session.couponCode = v.coupon.code;
@@ -2582,18 +2612,21 @@ app.post('/admin/coupons', requireAdmin, async (req, res) => {
   const kind = req.body.kind === 'fixed' ? 'fixed' : 'percent';
   const rawValue = parseFloat(req.body.value);
   const value = kind === 'percent' ? Math.round(rawValue) : Math.round(rawValue * 100);
-  const minCents = Math.max(0, Math.round((parseFloat(req.body.min_amount) || 0) * 100));
+  const minCents = Math.min(100000000, Math.max(0, Math.round((parseFloat(req.body.min_amount) || 0) * 100)));
   const maxUses = parseInt(req.body.max_uses, 10);
   const expires = String(req.body.expires_at || '').trim();
-  if (!code || !(value > 0) || (kind === 'percent' && value > 100)) {
-    return res.redirect('/admin/coupons?error=' + encodeURIComponent('Enter a code and a valid value (percent 1-100, or a GHS amount).'));
+  const expiresDate = expires ? new Date(expires + 'T23:59:59') : null;
+  if (!code || !(value > 0) || (kind === 'percent' && value > 100) ||
+      (kind === 'fixed' && value > 100000000) ||
+      (expiresDate && isNaN(expiresDate.getTime()))) {
+    return res.redirect('/admin/coupons?error=' + encodeURIComponent('Enter a code, a valid value (percent 1-100, or a GHS amount), and a valid expiry date.'));
   }
   try {
     await pool.query(
       `INSERT INTO coupons (code, kind, value, active, min_cents, expires_at, max_uses)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [code, kind, value, req.body.active !== 'off', minCents,
-       expires ? new Date(expires + 'T23:59:59') : null,
+       expiresDate,
        Number.isInteger(maxUses) && maxUses > 0 ? maxUses : null]);
   } catch (e) {
     return res.redirect('/admin/coupons?error=' + encodeURIComponent('That code already exists.'));
@@ -2636,7 +2669,7 @@ app.post('/track-order', authRateLimit, async (req, res) => {
 app.post('/newsletter', authRateLimit, async (req, res) => {
   const email = normalizeEmail(req.body.email);
   const back = safeReturnTo(req.body.returnTo, '/');
-  if (!email || !looksLikeEmail(email)) {
+  if (!email || email.length > 254 || !looksLikeEmail(email)) {
     return res.redirect(back + (back.includes('?') ? '&' : '?') + 'newsletter=invalid');
   }
   await pool.query(
