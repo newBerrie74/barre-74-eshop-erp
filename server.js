@@ -175,10 +175,11 @@ app.post('/payment/webhook', express.raw({ type: 'application/json' }), async (r
         event.data.status === 'success' &&
         event.data.currency === 'GHS' &&
         event.data.amount === order.total_cents) {
-      await pool.query(
-        "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
-        [order.id, event.data.reference]
+      const upd = await pool.query(
+        "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed') AND status <> 'cancelled' AND total_cents = $3",
+        [order.id, event.data.reference, event.data.amount]
       );
+      if (!upd.rowCount) console.error(`ORPHAN PAYMENT: verified success ref ${event.data.reference} for order ${order.id} could not be applied (cancelled/total changed) — manual refund needed.`);
     }
   }
   if ((event.event === 'refund.processed' || event.event === 'refund.failed') && event.data) {
@@ -343,6 +344,15 @@ function attachmentContentOk(filePath, ext) {
   } catch (e) { return false; }
 }
 async function storeAttachments(messageId, files) {
+  // Validate every file before storing any, so a bad file can't leave
+  // partial attachments behind.
+  for (const file of files || []) {
+    const ext0 = path.extname(file.originalname || '').toLowerCase();
+    if (!attachmentContentOk(file.path, ext0)) {
+      for (const f of files || []) fs.unlink(f.path, () => {});
+      return { ok: false, error: 'That attachment file does not match its file type. Please send the original file.' };
+    }
+  }
   for (const file of files || []) {
     const sniffExt = path.extname(file.originalname || '').toLowerCase();
     if (!attachmentContentOk(file.path, sniffExt)) {
@@ -1553,12 +1563,18 @@ app.post('/cart/update', async (req, res) => {
   res.redirect('/cart');
 });
 
-app.post('/checkout', requireLogin, async (req, res) => {
+app.post('/checkout', requireLogin, writeRateLimit, async (req, res) => {
   if (req.session.checkingOut) return res.redirect('/cart');
   const shipping = parseShipping(req.body);
   if (shipping.error) return res.redirect('/cart?error=' + encodeURIComponent(shipping.error));
   const cart = await cartDetail(req);
   if (!cart.lines.length) return res.redirect('/cart');
+  const { rows: unpaidRows } = await pool.query(
+    "SELECT COUNT(*)::int AS n FROM orders WHERE user_id = $1 AND payment_status IN ('unpaid','failed') AND status IN ('pending','accepted')",
+    [res.locals.user.id]);
+  if (unpaidRows[0].n >= 10) {
+    return res.redirect('/cart?error=' + encodeURIComponent('You have several unpaid orders. Please pay or contact the shop about them before placing another.'));
+  }
   req.session.checkingOut = true;
   const savedCart = req.session.cart;
   req.session.cart = [];
@@ -1572,12 +1588,14 @@ app.post('/checkout', requireLogin, async (req, res) => {
   }
   try {
     await client.query('BEGIN');
+    // Serialize checkouts per user: parallel submits can't duplicate orders.
+    await client.query('SELECT pg_advisory_xact_lock($1)', [740000 + res.locals.user.id]);
     // Aggregate per product (same product can be several cart lines) and
     // re-read current prices inside the transaction.
     const wanted = new Map();
     for (const line of cart.lines) wanted.set(line.id, (wanted.get(line.id) || 0) + line.qty);
     const fresh = new Map();
-    for (const [pid, qty] of wanted) {
+    for (const [pid, qty] of [...wanted].sort((a, b) => a[0] - b[0])) { // sorted locks: no deadlock
       const { rows } = await client.query(
         'SELECT stock, price_cents, name FROM products WHERE id = $1 FOR UPDATE', [pid]
       );
@@ -1695,7 +1713,7 @@ async function loadOrderForPayment(req, res) {
   return order;
 }
 
-app.post('/orders/:id/pay', requireLogin, async (req, res) => {
+app.post('/orders/:id/pay', requireLogin, writeRateLimit, async (req, res) => {
   const order = await loadOrderForPayment(req, res);
   if (!order) return;
   if (order.payment_status === 'paid') return res.redirect(`/orders/${order.id}`);
@@ -1711,11 +1729,15 @@ app.post('/orders/:id/pay', requireLogin, async (req, res) => {
   if (!paystack.isConfigured()) {
     return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Payments are not set up yet. The shop owner needs to add the Paystack secret key (see README).'));
   }
+  const payerEmail = (await pool.query('SELECT email FROM users WHERE id = $1', [order.user_id])).rows[0]?.email || res.locals.user.email;
+  if (!payerEmail) {
+    return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Please add an email address in My account first — Paystack needs one for your receipt.'));
+  }
   const reference = `barre74-${order.id}-${Date.now()}`; // fresh reference per attempt
   const callbackUrl = `${res.locals.siteUrl}/payment/callback`;
   await pool.query('UPDATE orders SET paystack_reference = $1 WHERE id = $2', [reference, order.id]);
   const init = await paystack.initializeTransaction({
-    email: (await pool.query('SELECT email FROM users WHERE id = $1', [order.user_id])).rows[0]?.email || res.locals.user.email,
+    email: payerEmail,
     amountPesewas: order.total_cents,
     reference,
     callbackUrl,
@@ -1736,13 +1758,22 @@ app.get('/payment/callback', requireLogin, async (req, res) => {
   if (order.payment_status === 'paid') return res.redirect(`/orders/${order.id}?paid=1`);
   const verification = await paystack.verifyTransaction(reference);
   if (paystack.isVerifiedPaid(verification, order)) {
-    await pool.query(
-      "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed')",
-      [order.id, reference]
+    const upd = await pool.query(
+      "UPDATE orders SET payment_status = 'paid', paid_at = now(), paystack_reference = $2 WHERE id = $1 AND payment_status IN ('unpaid', 'failed') AND status <> 'cancelled' AND total_cents = $3",
+      [order.id, reference, verification.amount]
     );
+    if (!upd.rowCount) {
+      console.error(`ORPHAN PAYMENT: verified success ref ${reference} for order ${order.id} could not be applied — manual refund needed.`);
+      return res.redirect(`/orders/${order.id}?payment_error=` + encodeURIComponent('Your payment went through but this order had changed. Please contact the shop — we will sort it out or refund you.'));
+    }
     return res.redirect(`/orders/${order.id}?paid=1`);
   }
-  await pool.query("UPDATE orders SET payment_status = 'failed' WHERE id = $1 AND payment_status = 'unpaid'", [order.id]);
+  // Only a definitive Paystack failure marks the order failed; pending
+  // (MoMo prompt, bank transfer) or verify errors leave it unpaid so the
+  // webhook / a later verify can still settle it.
+  if (verification.ok && ['failed', 'abandoned', 'reversed'].includes(verification.status)) {
+    await pool.query("UPDATE orders SET payment_status = 'failed' WHERE id = $1 AND payment_status = 'unpaid'", [order.id]);
+  }
   const reason = verification.ok
     ? 'Paystack did not confirm this payment as successful.'
     : `Could not verify the payment: ${verification.error}`;
@@ -1752,7 +1783,7 @@ app.get('/payment/callback', requireLogin, async (req, res) => {
 // ---- host dashboard ------------------------------------------------------
 app.get('/dashboard', requireStaff, async (req, res) => {
   const [rev, counts, payments, lowStock, openTickets, recent] = await Promise.all([
-    pool.query("SELECT COALESCE(SUM(total_cents),0)::int AS total FROM orders WHERE status IN ('accepted','completed') AND payment_status = 'paid'"),
+    pool.query("SELECT COALESCE(SUM(total_cents),0)::bigint AS total FROM orders WHERE status IN ('accepted','completed') AND payment_status = 'paid'"),
     pool.query(`SELECT
         COUNT(*) FILTER (WHERE status='pending')::int AS pending,
         COUNT(*) FILTER (WHERE status='accepted')::int AS accepted,
@@ -1760,7 +1791,7 @@ app.get('/dashboard', requireStaff, async (req, res) => {
     pool.query(`SELECT
         COUNT(*) FILTER (WHERE payment_status='paid')::int AS paid_orders,
         COUNT(*) FILTER (WHERE payment_status='unpaid')::int AS unpaid_orders,
-        COALESCE(SUM(total_cents) FILTER (WHERE payment_status='paid'),0)::int AS paid_revenue FROM orders`),
+        COALESCE(SUM(total_cents) FILTER (WHERE payment_status='paid'),0)::bigint AS paid_revenue FROM orders`),
     pool.query('SELECT * FROM products WHERE stock <= low_stock_threshold ORDER BY stock ASC'),
     pool.query("SELECT COUNT(*)::int AS n FROM tickets WHERE status != 'closed'"),
     pool.query(`SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
@@ -1783,7 +1814,7 @@ app.get('/admin/reports', requireAdmin, async (req, res) => {
   const [daily, byStatus, byPayment, topProducts, views, usersDaily, totals] = await Promise.all([
     pool.query(`SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
         COUNT(o.id)::int AS orders,
-        COALESCE(SUM(o.total_cents) FILTER (WHERE o.payment_status = 'paid'), 0)::int AS paid_cents,
+        COALESCE(SUM(o.total_cents) FILTER (WHERE o.payment_status = 'paid'), 0)::bigint AS paid_cents,
         COALESCE(SUM(o.total_cents), 0)::int AS total_cents
       FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') AS d(day)
       LEFT JOIN orders o ON o.created_at::date = d.day
@@ -1838,6 +1869,14 @@ app.get('/admin/orders', requireStaff, async (req, res) => {
   res.render('admin-orders', { orders, filter: req.query.status || 'all', notice: req.query.notice || '' });
 });
 
+// Give a coupon use back when its order is cancelled/deleted/refunded,
+// once only (coupon_restored flag).
+async function restoreCouponUse(client, order) {
+  if (!order.coupon_code || order.coupon_restored) return;
+  await client.query('UPDATE coupons SET used_count = GREATEST(0, used_count - 1) WHERE code = $1', [order.coupon_code]);
+  await client.query('UPDATE orders SET coupon_restored = TRUE WHERE id = $1', [order.id]);
+}
+
 app.post('/admin/orders/:id/status', requireAdmin, async (req, res) => {
   const { status } = req.body;
   if (!['pending', 'accepted', 'completed', 'cancelled'].includes(status)) {
@@ -1854,6 +1893,15 @@ app.post('/admin/orders/:id/status', requireAdmin, async (req, res) => {
     if (['cancelled', 'completed'].includes(order.status) && status !== order.status) {
       throw new Error('That order is final and cannot change status.');
     }
+    if (status === 'cancelled' && order.payment_status === 'paid') {
+      throw new Error('This order is paid. Refund it first, then cancel.');
+    }
+    if (status === 'cancelled' && order.payment_status === 'refund_pending') {
+      throw new Error('A refund is in progress for this order. Wait for it to finish before cancelling.');
+    }
+    if (status === 'completed' && order.payment_status !== 'paid') {
+      throw new Error('This order is not paid yet, so it cannot be completed.');
+    }
     // Cancelling returns stock to inventory (only if the goods never left:
     // a completed order's stock is not returned).
     if (status === 'cancelled' && ['pending', 'accepted'].includes(order.status)) {
@@ -1861,15 +1909,17 @@ app.post('/admin/orders/:id/status', requireAdmin, async (req, res) => {
       for (const item of items) {
         if (item.product_id) await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.qty, item.product_id]);
       }
+      await restoreCouponUse(client, order);
     }
     await client.query('UPDATE orders SET status = $1 WHERE id = $2', [status, order.id]);
     await client.query('COMMIT');
+    res.redirect('/admin/orders?notice=' + encodeURIComponent(`Order #${order.id} is now ${status}.`));
   } catch (e) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
+    res.redirect('/admin/orders?notice=' + encodeURIComponent(e.message));
   } finally {
     client.release();
   }
-  res.redirect('/admin/orders');
 });
 
 // Edit an order: customer name, status, and item quantities (stock adjusted by delta).
@@ -1887,7 +1937,7 @@ app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
     const { rows } = await client.query('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [req.params.id]);
     const order = rows[0];
     if (!order) throw new Error('Order not found.');
-    if (['paid', 'refund_pending'].includes(order.payment_status) || ['cancelled', 'completed'].includes(order.status)) {
+    if (['paid', 'refund_pending', 'refunded'].includes(order.payment_status) || ['cancelled', 'completed'].includes(order.status)) {
       throw new Error('Paid, refund-pending, cancelled, or completed orders cannot be edited. Refund or cancel from the orders list instead.');
     }
     const { rows: items } = await client.query('SELECT * FROM order_items WHERE order_id = $1 FOR UPDATE', [order.id]);
@@ -1913,15 +1963,20 @@ app.post('/admin/orders/:id/edit', requireAdmin, async (req, res) => {
     // Keep any coupon discount (capped at the new subtotal) instead of
     // silently restoring the full price on edit.
     const discount = Math.min(order.discount_cents || 0, total);
+    const newTotal = total - discount;
     await client.query(
-      'UPDATE orders SET customer_name = $1, status = $2, total_cents = $3, discount_cents = $4 WHERE id = $5',
-      [String(req.body.customer_name || order.customer_name).slice(0, 200), status, total - discount, discount, order.id]
+      `UPDATE orders SET customer_name = $1, status = $2, total_cents = $3, discount_cents = $4,
+         payment_status = CASE WHEN $3 <= 0 THEN 'paid' ELSE payment_status END,
+         paid_at = CASE WHEN $3 <= 0 AND paid_at IS NULL THEN now() ELSE paid_at END
+       WHERE id = $5`,
+      [String(req.body.customer_name || order.customer_name).slice(0, 200), status, newTotal, discount, order.id]
     );
     await client.query('COMMIT');
     res.redirect('/admin/orders');
   } catch (e) {
     await client.query('ROLLBACK');
     const { rows } = await pool.query('SELECT * FROM orders WHERE id = $1', [req.params.id]);
+    if (!rows.length) return res.status(404).send('Order not found.');
     const { rows: items } = await pool.query('SELECT * FROM order_items WHERE order_id = $1', [req.params.id]);
     res.render('order-edit', { order: rows[0], items, error: e.message });
   } finally {
@@ -1942,15 +1997,17 @@ app.post('/admin/orders/:id/delete', requireAdmin, async (req, res) => {
       for (const item of items) {
         if (item.product_id) await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.qty, item.product_id]);
       }
+      await restoreCouponUse(client, order);
     }
     await client.query('DELETE FROM orders WHERE id = $1', [req.params.id]);
     await client.query('COMMIT');
+    res.redirect('/admin/orders?notice=' + encodeURIComponent('Order deleted.'));
   } catch (e) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => {});
+    res.redirect('/admin/orders?notice=' + encodeURIComponent(e.message));
   } finally {
     client.release();
   }
-  res.redirect('/admin/orders');
 });
 
 
@@ -2030,8 +2087,15 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   const { description, price, stock, low_stock_threshold, image_url } = req.body;
   const name = typeof req.body.name === 'string' ? req.body.name : '';
   if (!name.trim()) return res.status(400).send('Product name is required. <a href="/admin/inventory">Back to inventory</a>');
-  const { rows } = await pool.query('SELECT image_url FROM products WHERE id = $1', [req.params.id]);
+  const { rows } = await pool.query('SELECT image_url, stock FROM products WHERE id = $1', [req.params.id]);
   const oldImage = rows[0] ? rows[0].image_url : '';
+  // Stale-form guard: if admin didn't change the stock field, keep the
+  // current DB stock (sales since the form was rendered must not be
+  // resurrected by an unrelated edit).
+  const submittedStock = Math.min(1000000, Math.max(0, parseInt(stock, 10) || 0));
+  const originalStock = parseInt(req.body.stock_original, 10);
+  const finalStock = (rows[0] && Number.isInteger(originalStock) && submittedStock === originalStock)
+    ? rows[0].stock : submittedStock;
   const files = (req.files && req.files.image_file) || [];
   const extraFiles = (req.files && req.files.image_files) || [];
   let finalImage = image_url || '';
@@ -2054,7 +2118,7 @@ app.post('/admin/inventory/:id/edit', requireAdmin, handleUpload, async (req, re
   if (files.length && oldImage && oldImage !== finalImage) removePhoto(oldImage);
   await pool.query(
     'UPDATE products SET name=$1, description=$2, price_cents=$3, stock=$4, low_stock_threshold=$5, image_url=$6, category=$7, subcategory=$8, options=$9 WHERE id=$10',
-    [name.trim(), description || '', Math.min(100000000, Math.max(0, Math.round((parseFloat(price) || 0) * 100))), Math.min(1000000, Math.max(0, parseInt(stock, 10) || 0)), Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim(), req.params.id]
+    [name.trim(), description || '', Math.min(100000000, Math.max(0, Math.round((parseFloat(price) || 0) * 100))), finalStock, Math.max(0, parseInt(low_stock_threshold, 10) || 5), finalImage, validCategory(req.body.category), validSubcategory(validCategory(req.body.category), req.body.subcategory), String(req.body.options || '').trim(), req.params.id]
   );
   const { rows: existing } = await pool.query(
     'SELECT COALESCE(MAX(position), 0)::int AS max_pos FROM product_images WHERE product_id = $1',
@@ -2157,7 +2221,7 @@ app.post('/admin/settings', requireAdmin, async (req, res) => {
   await setSettings({
     shop_name: String(req.body.shop_name || 'Barre 74 E-Shop').slice(0, 100),
     tagline: String(req.body.tagline || '').slice(0, 200),
-    currency: paystack.isConfigured() ? 'GHS' : (req.body.currency || 'GHS').toUpperCase().slice(0, 3),
+    currency: paystack.isConfigured() ? 'GHS' : String(req.body.currency || 'GHS').toUpperCase().slice(0, 3),
     accent_color: /^#[0-9a-fA-F]{6}$/.test(req.body.accent_color || '') ? req.body.accent_color : '#9a7b1e',
     announcement: String(req.body.announcement || '').slice(0, 300),
     default_mode: ['auto', 'light', 'dark'].includes(req.body.default_mode)
@@ -2176,12 +2240,13 @@ function notifyUsers(req, userIds, title, body, link) {
   const ids = [...new Set((userIds || []).filter(Boolean))];
   if (!ids.length) return;
   const shopName = (resShopName(req));
-  const base = (process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const base = (process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
   (async () => {
     const { rows } = await pool.query(
       'SELECT id, email FROM users WHERE id = ANY($1::int[])', [ids]
     );
     for (const u of rows) {
+     try {
       await pool.query(
         'INSERT INTO notifications (user_id, title, body, link) VALUES ($1, $2, $3, $4)',
         [u.id, title, body || '', link || '']
@@ -2195,6 +2260,7 @@ function notifyUsers(req, userIds, title, body, link) {
         );
         if (!result.ok) console.error('Notification email failed:', result.error);
       }
+     } catch (e) { console.error('notifyUsers recipient failed:', e.message); }
     }
   })().catch((e) => console.error('notifyUsers failed:', e.message));
 }
@@ -2215,11 +2281,16 @@ app.get('/notifications', requireLogin, async (req, res) => {
     'SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
     [res.locals.user.id]
   );
-  await pool.query(
-    'UPDATE notifications SET is_read = TRUE WHERE user_id = $1 AND is_read = FALSE',
-    [res.locals.user.id]
-  );
-  res.locals.unreadNotifications = 0;
+  if (notifications.length) {
+    await pool.query(
+      'UPDATE notifications SET is_read = TRUE WHERE id = ANY($1::int[])',
+      [notifications.map((n) => n.id)]
+    );
+  }
+  const { rows: unreadRows } = await pool.query(
+    'SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND is_read = FALSE',
+    [res.locals.user.id]);
+  res.locals.unreadNotifications = unreadRows[0] ? unreadRows[0].n : 0;
   res.render('notifications', { notifications });
 });
 
@@ -2291,10 +2362,11 @@ app.post('/support/:id/reply', requireLogin, writeRateLimit, handleAttachmentUpl
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
   if (ticket.user_id !== res.locals.user.id && !isStaff) return res.status(403).send('Not your ticket.');
   const hasFiles = (req.files || []).length > 0;
-  if ((req.body.body && req.body.body.trim()) || hasFiles) {
+  const replyBody = typeof req.body.body === 'string' ? req.body.body : '';
+  if (replyBody.trim() || hasFiles) {
     const { rows: msgRows } = await pool.query(
       'INSERT INTO ticket_messages (ticket_id, user_id, body) VALUES ($1, $2, $3) RETURNING id',
-      [ticket.id, res.locals.user.id, String(req.body.body || '').trim().slice(0, 5000)]
+      [ticket.id, res.locals.user.id, replyBody.trim().slice(0, 5000)]
     );
     const storedReply = await storeAttachments(msgRows[0].id, req.files);
     if (!storedReply.ok) return res.status(400).send(`${storedReply.error} <a href="/support/${ticket.id}">Back to the ticket</a>`);
@@ -2481,7 +2553,9 @@ app.get('/support/attachments/:attId', requireLogin, async (req, res) => {
   const isStaff = ['admin', 'agent'].includes(res.locals.user.role);
   if (!isStaff && att.user_id !== res.locals.user.id) return res.status(403).send('Not your attachment.');
   res.set('Content-Type', att.mime_type || 'application/octet-stream');
-  res.set('Content-Disposition', 'inline; filename="' + String(att.file_name || 'attachment').replace(/["\\\u0000-\u001f\u007f]/g, '') + '"');
+  const safeName = String(att.file_name || 'attachment').replace(/["\\\u0000-\u001f\u007f]/g, '');
+  const asciiName = safeName.replace(/[^\x20-\x7e]/g, '_') || 'attachment';
+  res.set('Content-Disposition', `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
   res.set('Cache-Control', 'private, no-store');
   if (att.url.startsWith('/uploads/')) {
     return res.sendFile(path.join(UPLOAD_DIR, path.basename(att.url)));
@@ -2586,8 +2660,8 @@ app.post('/api/assistant', assistantRateLimit, async (req, res) => {
       await pool.query('UPDATE tickets SET assignee_id = $1 WHERE id = $2', [chosen.id, ticketId]);
       assigneeId = chosen.id;
     }
-    const targets = chosen ? [chosen.id] : await staffIds(res.locals.user.id);
-    if (isNewTicket) notifyUsers(req, targets,
+    const targets = chosen ? [chosen.id] : (assigneeId ? [assigneeId] : await staffIds(res.locals.user.id));
+    notifyUsers(req, targets,
       `Live chat: ${res.locals.user.name} wants a human`,
       `Aduako connected ${res.locals.user.name} to you in ticket #${ticketId}. They are waiting in the chat room.`,
       `/support/${ticketId}`);
