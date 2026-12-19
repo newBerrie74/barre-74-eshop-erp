@@ -14,6 +14,7 @@
     <% }) %>
   </tbody>
 </table>
+<% if (order.discount_cents > 0) { %><p>Discount<% if (order.coupon_code) { %> (coupon <%= order.coupon_code %>)<% } %>: <strong>-<%= money(order.discount_cents) %></strong></p><% } %>
 <p class="total">Total: <strong><%= money(order.total_cents) %></strong></p>
 <% if (order.shipping_region) { %>
   <h2>Shipping address</h2>
