@@ -121,7 +121,9 @@ document.getElementById('draft-btn').addEventListener('click', async function ()
     var els = box.querySelectorAll('.message[data-id]');
     return els.length ? parseInt(els[els.length - 1].getAttribute('data-id'), 10) : 0;
   }
-  function esc(t) { var d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+  // Escape for both text and attribute contexts (quotes included —
+  // a filename like x" onerror="... must not break out of alt=/href=).
+  function esc(t) { return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   function heartbeat() { fetch('/support/' + ticketId + '/presence', { method: 'POST' }).catch(function () {}); }
   function pollPresence() {
     fetch('/support/' + ticketId + '/presence').then(function (r) { return r.json(); }).then(function (data) {
