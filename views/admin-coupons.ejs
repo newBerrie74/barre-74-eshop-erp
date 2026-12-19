@@ -1,0 +1,59 @@
+<%- include('partials/header') %>
+<h1>Coupons</h1>
+<p class="muted">Create discount codes customers can apply on the cart page. Percent codes take that % off; fixed codes take a GHS amount off.</p>
+<% if (error) { %><p class="alert"><%= error %></p><% } %>
+<% if (notice) { %><p class="alert ok">Coupon <%= notice %>.</p><% } %>
+
+<form method="POST" action="/admin/coupons" class="coupon-admin-form">
+  <label>Code
+    <input type="text" name="code" placeholder="e.g. WELCOME10" required style="text-transform:uppercase">
+  </label>
+  <label>Type
+    <select name="kind">
+      <option value="percent">Percent off (%)</option>
+      <option value="fixed">Fixed amount off (GHS)</option>
+    </select>
+  </label>
+  <label>Value
+    <input type="number" name="value" min="0.01" step="0.01" placeholder="10" required>
+  </label>
+  <label>Minimum order (GHS, optional)
+    <input type="number" name="min_amount" min="0" step="0.01" placeholder="0">
+  </label>
+  <label>Expiry date (optional)
+    <input type="date" name="expires_at">
+  </label>
+  <label>Max uses (optional)
+    <input type="number" name="max_uses" min="1" step="1" placeholder="Unlimited">
+  </label>
+  <button class="btn" type="submit">Create coupon</button>
+</form>
+
+<h2>Existing coupons</h2>
+<% if (!coupons.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Code</th><th>Discount</th><th>Minimum</th><th>Expires</th><th>Used</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+    <% coupons.forEach(function(c) { %>
+      <tr>
+        <td><strong><%= c.code %></strong></td>
+        <td><%= c.kind === 'percent' ? c.value + '% off' : money(c.value) + ' off' %></td>
+        <td><%= c.min_cents > 0 ? money(c.min_cents) : '—' %></td>
+        <td><%= c.expires_at ? new Date(c.expires_at).toLocaleDateString() : '—' %></td>
+        <td><%= c.used_count %><%= c.max_uses != null ? ' / ' + c.max_uses : '' %></td>
+        <td><span class="badge <%= c.active ? 'accepted' : 'cancelled' %>"><%= c.active ? 'active' : 'off' %></span></td>
+        <td>
+          <form method="POST" action="/admin/coupons/<%= c.id %>/toggle" class="inline">
+            <button class="linklike" type="submit"><%= c.active ? 'Turn off' : 'Turn on' %></button>
+          </form>
+          <form method="POST" action="/admin/coupons/<%= c.id %>/delete" class="inline" onsubmit="return confirm('Delete coupon <%= c.code %>?')">
+            <button class="linklike danger" type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+    <% }) %>
+  </tbody>
+</table>
+</div>
+<%- include('partials/footer') %>
