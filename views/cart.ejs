@@ -30,7 +30,25 @@
     <aside class="summary">
       <h2>Order summary</h2>
       <div class="summary-row"><span>Items (<%= cart.lines.reduce((n, l) => n + l.qty, 0) %>)</span><span><%= money(cart.total) %></span></div>
-      <div class="summary-row grand"><span>Total</span><span><%= money(cart.total) %></span></div>
+      <% if (couponInfo && couponInfo.discount) { %>
+        <div class="summary-row discount"><span>Coupon <%= couponInfo.code %></span><span>-<%= money(couponInfo.discount) %></span></div>
+      <% } %>
+      <div class="summary-row grand"><span>Total</span><span><%= money(cart.total - (couponInfo && couponInfo.discount ? couponInfo.discount : 0)) %></span></div>
+      <% if (couponMsg === 'applied') { %><p class="alert ok">Coupon applied!</p>
+      <% } else if (couponMsg === 'removed') { %><p class="alert ok">Coupon removed.</p>
+      <% } else if (couponMsg) { %><p class="alert"><%= couponMsg %></p><% } %>
+      <% if (couponInfo && couponInfo.code && couponInfo.discount) { %>
+        <form method="POST" action="/cart/coupon" class="coupon-form">
+          <input type="hidden" name="action" value="remove">
+          <span>Code <strong><%= couponInfo.code %></strong> applied</span>
+          <button class="linklike danger" type="submit">Remove</button>
+        </form>
+      <% } else { %>
+        <form method="POST" action="/cart/coupon" class="coupon-form">
+          <input type="text" name="code" placeholder="Coupon code" aria-label="Coupon code" style="text-transform:uppercase">
+          <button class="btn outline" type="submit">Apply</button>
+        </form>
+      <% } %>
       <% if (user) { %>
         <form method="POST" action="/checkout" class="checkout-form">
           <fieldset class="shipping-fields">
