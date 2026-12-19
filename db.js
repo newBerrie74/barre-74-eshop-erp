@@ -10,6 +10,10 @@ if (!process.env.DATABASE_URL) {
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  // Fail fast instead of queueing forever if the pool is exhausted or a
+  // query hangs — a bounded error beats a shop-wide stall.
+  connectionTimeoutMillis: 10000,
+  query_timeout: 30000,
 });
 pool.on('error', (err) => console.error('Database pool error:', err.message));
 
@@ -61,6 +65,15 @@ CREATE TABLE IF NOT EXISTS verification_codes (
 );
 CREATE INDEX IF NOT EXISTS verification_codes_identifier
   ON verification_codes(identifier, purpose, created_at DESC);
+-- Append-only log of code sends, for per-identifier rate caps
+-- (verification_codes rows are deleted on re-issue, so they can't count).
+CREATE TABLE IF NOT EXISTS code_sends (
+  id SERIAL PRIMARY KEY,
+  identifier TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS code_sends_identifier
+  ON code_sends(identifier, created_at DESC);
 
 -- Profile columns: split names, date of birth (18+ enforced in the app),
 -- profile avatar, and account status (active/paused). Existing accounts
