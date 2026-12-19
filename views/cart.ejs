@@ -11,7 +11,7 @@
     <div class="cart-items">
       <% cart.lines.forEach(function(l) { %>
         <div class="cart-item">
-          <% if (l.selectedImage) { %><a href="/products/<%= l.id %>"><img src="<%= l.selectedImage %>" alt="<%= l.name %>"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
+          <% if (l.selectedImage) { %><a href="/products/<%= l.id %>"><img src="<%= l.selectedImage %>" alt="<%= l.name %>" loading="lazy"></a><% } else { %><span class="thumb-placeholder">No photo</span><% } %>
           <div class="cart-item-info">
             <h3><a href="/products/<%= l.id %>"><%= l.name %></a></h3>
             <% if (l.option) { %><p class="selected-option">You selected: <strong><%= l.option %></strong></p><% } %>
@@ -72,7 +72,8 @@
               <input type="tel" name="shipping_phone" placeholder="024 123 4567" value="<%= savedShipping ? (savedShipping.shipping_phone || savedShipping.phone || '') : '' %>">
             </label>
           </fieldset>
-          <button class="btn block" type="submit">Place order</button>
+          <button class="btn block" type="submit">Place order &amp; pay online</button>
+          <p class="muted checkout-note">🔒 Secure online payment with MoMo, card, or bank transfer via Paystack. Payment is completed online before delivery.</p>
         </form>
       <% } else { %>
         <a class="btn block" href="/login">Log in to place your order</a>
