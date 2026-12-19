@@ -466,7 +466,7 @@ app.use(async (req, res, next) => {
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'GHS');
   res.locals.stars = (n) => '★★★★★'.slice(0, Math.max(0, Math.min(5, Math.round(Number(n) || 0)))) + '☆☆☆☆☆'.slice(0, 5 - Math.max(0, Math.min(5, Math.round(Number(n) || 0))));
   res.locals.currentPath = req.path;
-  res.locals.siteUrl = `${req.protocol}://${req.get('host')}`;
+  res.locals.siteUrl = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   res.locals.newsletterJoined = req.query.newsletter === 'joined';
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   // Cart item count for the header badge (no database hit: the cart lives
@@ -1294,11 +1294,11 @@ app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, re
 
 // ---- SEO: sitemap + robots ----------------------------------------------
 app.get('/robots.txt', (req, res) => {
-  const base = `${req.protocol}://${req.get('host')}`;
+  const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /account\nDisallow: /cart\nDisallow: /orders\nDisallow: /support\nSitemap: ${base}/sitemap.xml\n`);
 });
 app.get('/sitemap.xml', async (req, res) => {
-  const base = `${req.protocol}://${req.get('host')}`;
+  const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   const escXml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const paths = ['/', '/about', '/contact', '/faq', '/delivery-returns', '/track-order'];
   const { rows } = await pool.query('SELECT id, created_at FROM products ORDER BY created_at DESC LIMIT 500').catch(() => ({ rows: [] }));
@@ -2117,7 +2117,7 @@ function notifyUsers(req, userIds, title, body, link) {
   const ids = [...new Set((userIds || []).filter(Boolean))];
   if (!ids.length) return;
   const shopName = (resShopName(req));
-  const base = process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`;
+  const base = (process.env.SITE_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   (async () => {
     const { rows } = await pool.query(
       'SELECT id, email FROM users WHERE id = ANY($1::int[])', [ids]
