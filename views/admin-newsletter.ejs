@@ -1,0 +1,15 @@
+<%- include('partials/header') %>
+<h1>Newsletter subscribers</h1>
+<p><strong><%= subscribers.length %></strong> subscriber<%= subscribers.length === 1 ? '' : 's' %>.</p>
+<% if (!subscribers.length) { %><p class="muted">KOF CODES &lt;/&gt; is building....</p><% } %>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Email</th><th>Joined</th></tr></thead>
+  <tbody>
+    <% subscribers.forEach(function(s) { %>
+      <tr><td><%= s.email %></td><td><%= new Date(s.created_at).toLocaleString() %></td></tr>
+    <% }) %>
+  </tbody>
+</table>
+</div>
+<%- include('partials/footer') %>
