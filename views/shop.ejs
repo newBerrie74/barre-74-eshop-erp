@@ -55,6 +55,7 @@
         </a>
         <div class="card-body">
           <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
+          <% if (p.review_count > 0) { %><p class="rating-line"><span class="stars"><%= stars(p.avg_rating) %></span> <%= Number(p.avg_rating).toFixed(1) %> (<%= p.review_count %>)</p><% } %>
           <p class="price"><%= money(p.price_cents) %></p>
           <p class="stock <%= p.stock > 0 ? 'ok' : 'out' %>"><%= p.stock > 0 ? p.stock + ' in stock' : 'Out of stock' %><% if (Number(p.sold) > 0) { %> · <%= p.sold %> sold<% } %></p>
           <a class="btn" href="/products/<%= p.id %>">View product</a>
@@ -161,6 +162,7 @@
       </a>
       <div class="card-body">
         <h2><a href="/products/<%= p.id %>"><%= p.name %></a></h2>
+        <% if (p.review_count > 0) { %><p class="rating-line"><span class="stars"><%= stars(p.avg_rating) %></span> <%= Number(p.avg_rating).toFixed(1) %> (<%= p.review_count %> review<%= p.review_count === 1 ? '' : 's' %>)</p><% } %>
         <% if (p.description) { %><p class="card-desc"><%= p.description %></p><% } %>
         <p class="price"><%= money(p.price_cents) %></p>
         <% if (p.stock > 0) { %>
@@ -181,8 +183,26 @@
         <% } else { %>
           <p class="stock out">Out of stock</p>
         <% } %>
+        <% if (user) { %>
+          <form method="POST" action="/wishlist/toggle" class="wishlist-form">
+            <input type="hidden" name="productId" value="<%= p.id %>">
+            <input type="hidden" name="returnTo" value="/">
+            <button type="submit" class="heart-btn <%= wishlist.includes(p.id) ? 'saved' : '' %>" aria-label="<%= wishlist.includes(p.id) ? 'Remove from wishlist' : 'Save to wishlist' %>" title="<%= wishlist.includes(p.id) ? 'Saved to wishlist' : 'Save to wishlist' %>"><%= wishlist.includes(p.id) ? '\u2764' : '\u2661' %> <%= wishlist.includes(p.id) ? 'Saved' : 'Wishlist' %></button>
+          </form>
+        <% } %>
       </div>
     </article>
   <% }) %>
 </div>
+
+<section class="newsletter-section">
+  <h2>Join our newsletter</h2>
+  <p>New products, restocks and special offers — straight to your email.</p>
+  <% if (newsletterJoined) { %><p class="alert ok">Thanks for joining!</p><% } %>
+  <form method="POST" action="/newsletter" class="newsletter-form">
+    <input type="hidden" name="returnTo" value="/">
+    <input type="email" name="email" placeholder="Your email" required aria-label="Email for newsletter">
+    <button class="btn" type="submit">Sign up</button>
+  </form>
+</section>
 <%- include('partials/footer') %>
