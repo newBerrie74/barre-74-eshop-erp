@@ -449,6 +449,7 @@ app.use(async (req, res, next) => {
   res.locals.money = (cents) => money(cents, res.locals.settings.currency || 'GHS');
   res.locals.stars = (n) => '★★★★★'.slice(0, Math.max(0, Math.min(5, Math.round(Number(n) || 0)))) + '☆☆☆☆☆'.slice(0, 5 - Math.max(0, Math.min(5, Math.round(Number(n) || 0))));
   res.locals.currentPath = req.path;
+  res.locals.siteUrl = `${req.protocol}://${req.get('host')}`;
   res.locals.newsletterJoined = req.query.newsletter === 'joined';
   res.locals.photoStorage = cloudinary.isConfigured() ? 'cloud' : 'local';
   // Cart item count for the header badge (no database hit: the cart lives
@@ -1273,6 +1274,21 @@ async function ownAccountAction(req, res, action) {
 app.post('/account/pause', requireLogin, (req, res) => ownAccountAction(req, res, 'pause'));
 app.post('/account/delete', requireLogin, (req, res) => ownAccountAction(req, res, 'delete'));
 
+// ---- SEO: sitemap + robots ----------------------------------------------
+app.get('/robots.txt', (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /account\nDisallow: /cart\nDisallow: /orders\nDisallow: /support\nSitemap: ${base}/sitemap.xml\n`);
+});
+app.get('/sitemap.xml', async (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  const escXml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const paths = ['/', '/about', '/contact', '/faq', '/delivery-returns', '/track-order'];
+  const { rows } = await pool.query('SELECT id, created_at FROM products ORDER BY created_at DESC LIMIT 500').catch(() => ({ rows: [] }));
+  const urls = paths.map((p) => `  <url><loc>${escXml(base + p)}</loc></url>`)
+    .concat(rows.map((r) => `  <url><loc>${escXml(base + '/products/' + r.id)}</loc><lastmod>${new Date(r.created_at).toISOString().slice(0, 10)}</lastmod></url>`));
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
+});
+
 // ---- shop ----------------------------------------------------------------
 app.get('/', async (req, res) => {
   const q = (typeof req.query.q === 'string' ? req.query.q : '').trim();
@@ -1314,7 +1330,8 @@ app.get('/', async (req, res) => {
       recentOrders = ro.rows;
     }
   }
-  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory, topProducts, recentOrders, wishlist: await wishlistIds(req) });
+  const searchNames = (await pool.query('SELECT name FROM products ORDER BY created_at DESC LIMIT 500').catch(() => ({ rows: [] }))).rows.map((r) => r.name);
+  res.render('shop', { products, cart, error: req.query.error || null, q, category, subcategory, topProducts, recentOrders, searchNames, wishlist: await wishlistIds(req) });
 });
 
 // Product detail page: big photo, description, stock and quantity picker.
@@ -1332,6 +1349,20 @@ app.get('/products/:id', async (req, res) => {
      WHERE r.product_id = $1 ORDER BY r.updated_at DESC LIMIT 100`, [product.id]);
   const myReview = (req.session && req.session.userId)
     ? reviews.find((r) => r.user_id === req.session.userId) || null : null;
+  res.locals.pageTitle = product.name;
+  res.locals.pageDescription = (product.description || `${product.name} at ${res.locals.settings.shop_name} — pay securely online with MoMo, card, or bank transfer. Delivery across Ghana.`).slice(0, 300);
+  res.locals.ogType = 'product';
+  res.locals.ogImage = product.image_url || '';
+  res.locals.productJsonLd = {
+    '@context': 'https://schema.org', '@type': 'Product', name: product.name,
+    description: product.description || product.name,
+    image: product.image_url ? [product.image_url] : undefined,
+    offers: { '@type': 'Offer', priceCurrency: 'GHS', price: (product.price_cents / 100).toFixed(2),
+      availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      url: `${res.locals.siteUrl}/products/${product.id}` },
+    ...(product.review_count > 0 ? { aggregateRating: { '@type': 'AggregateRating',
+      ratingValue: Number(product.avg_rating).toFixed(1), reviewCount: product.review_count } } : {}),
+  };
   res.render('product', { product, related, images, cart, reviews, myReview,
     wishlist: await wishlistIds(req), error: req.query.error || null,
     notice: req.query.notice || null });
@@ -1512,7 +1543,7 @@ app.post('/checkout', requireLogin, async (req, res) => {
     // Orders are auto-accepted: tell the customer, and alert staff.
     notifyUsers(req, [res.locals.user.id],
       `Order #${orderId} accepted`,
-      `Your order #${orderId} has been accepted. Total: ${money(total, res.locals.settings.currency || 'GHS')}. Pay online with MoMo, card, or bank transfer — or on delivery.`,
+      `Your order #${orderId} has been accepted. Total: ${money(total, res.locals.settings.currency || 'GHS')}. Please complete your payment online with MoMo, card, or bank transfer to confirm your order.`,
       `/orders/${orderId}`);
     staffIds(res.locals.user.id).then((ids) => notifyUsers(req, ids,
       `New order #${orderId} (auto-accepted)`,
