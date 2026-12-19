@@ -4,7 +4,7 @@
     <div>
       <h3><%= settings.shop_name %></h3>
       <p><%= settings.tagline || 'Quality products, delivered to you.' %></p>
-      <p class="muted">Pay securely with MoMo or a bank card, or pay on delivery.</p>
+      <p class="muted">Pay securely online with MoMo, a bank card, or bank transfer.</p>
     </div>
     <div>
       <h3>Shop</h3>
@@ -35,6 +35,23 @@
     <p class="fine">&copy; <%= new Date().getFullYear() %> <%= settings.shop_name %>. All rights reserved.</p>
   </div>
 </footer>
+<nav class="mobile-bottom-nav" aria-label="Quick navigation">
+  <a href="/" class="<%= currentPath === '/' ? 'active' : '' %>"><span aria-hidden="true">&#127968;</span>Home</a>
+  <a href="/#products"><span aria-hidden="true">&#128230;</span>Shop</a>
+  <a href="/wishlist" class="<%= currentPath === '/wishlist' ? 'active' : '' %>"><span aria-hidden="true">&#10084;</span>Wishlist</a>
+  <a href="/cart" class="<%= currentPath === '/cart' ? 'active' : '' %>"><span aria-hidden="true">&#128722;</span>Cart<% if (cartCount > 0) { %> <em class="mobile-nav-count"><%= cartCount %></em><% } %></a>
+  <a href="<%= user ? '/account' : '/login' %>" class="<%= currentPath === '/account' || currentPath === '/login' ? 'active' : '' %>"><span aria-hidden="true">&#128100;</span><%= user ? 'Account' : 'Log in' %></a>
+</nav>
+<button type="button" id="backToTop" class="back-to-top" aria-label="Back to top" hidden>&uarr;</button>
+<script>
+(function () {
+  var btn = document.getElementById('backToTop');
+  if (!btn) return;
+  function onScroll() { btn.hidden = window.scrollY < 600; }
+  window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  btn.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+})();
+</script>
 <script>
 // If a product photo fails to load (for example it was lost in an old
 // redeploy), show a tidy placeholder instead of a broken-image icon.
