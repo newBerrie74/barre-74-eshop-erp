@@ -4,14 +4,14 @@
   <div class="hero-copy">
     <p class="hero-eyebrow">NEW BARRIE 74 E-SHOP &middot; GHANA</p>
     <h1><%= settings.tagline || 'Welcome to ' + settings.shop_name %></h1>
-    <p>Quality products at honest prices. Order online and pay with MoMo, a bank card, bank transfer, or on delivery.</p>
+    <p>Quality products at honest prices. Order online and pay securely with MoMo, a bank card, or bank transfer.</p>
     <div class="row hero-actions">
       <a class="btn" href="#products">Shop now</a>
       <a class="btn secondary" href="/support">Chat with Aduako</a>
     </div>
     <ul class="hero-points">
       <li>Secure Paystack checkout</li>
-      <li>Pay on delivery available</li>
+      <li>Delivery across Ghana</li>
       <li>Support in the shop, any time</li>
     </ul>
   </div>
@@ -25,8 +25,9 @@
   <% } %>
 </section>
 
-<form class="searchbar" method="GET" action="/">
-  <input type="search" name="q" placeholder="Search products…" value="<%= typeof q !== 'undefined' ? q : '' %>">
+<form class="searchbar" method="GET" action="/" role="search">
+  <input type="search" name="q" placeholder="Search products…" value="<%= typeof q !== 'undefined' ? q : '' %>" list="searchSuggestions" autocomplete="off" aria-label="Search products">
+  <datalist id="searchSuggestions"><% (typeof searchNames !== 'undefined' ? searchNames : []).forEach(function(n) { %><option value="<%= n %>"></option><% }) %></datalist>
   <button class="btn" type="submit">Search</button>
 </form>
 
@@ -38,7 +39,7 @@
 </nav>
 <section class="trust">
   <div class="trust-item"><strong>Secure payments</strong><span>Pay with MTN MoMo, Vodafone Cash, AirtelTigo, a bank card, or bank transfer from your bank account.</span></div>
-  <div class="trust-item"><strong>Pay on delivery</strong><span>Order now and pay when your goods arrive.</span></div>
+  <div class="trust-item"><strong>Delivery across Ghana</strong><span>We deliver to all 16 regions — add your Ghana digital address at checkout.</span></div>
   <a class="trust-item trust-link" href="https://wa.me/14372695545?text=Hello%2C%20I%20want%20to%20pre-order%20%2F%20buy%20wholesale" target="_blank" rel="noopener"><strong>For pre-order and wholesale contact us</strong><span>Tap to chat with us on WhatsApp.</span></a>
 </section>
 
@@ -51,7 +52,7 @@
       <article class="card">
         <a class="card-media" href="/products/<%= p.id %>">
           <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
-          <span class="ribbon">#<%= i + 1 %> top</span>
+          <span class="ribbon bestseller">Bestseller #<%= i + 1 %></span>
         </a>
         <div class="card-body">
           <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
@@ -158,7 +159,8 @@
     <article class="card">
       <a class="card-media" href="/products/<%= p.id %>">
         <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
-        <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } else if (p.stock <= p.low_stock_threshold) { %><span class="ribbon low">Only <%= p.stock %> left</span><% } else if (new Date() - new Date(p.created_at) < 14 * 24 * 3600 * 1000) { %><span class="ribbon">New</span><% } %>
+        <% if (p.stock <= 0) { %><span class="ribbon out">Sold out</span><% } else if (p.stock <= 5) { %><span class="ribbon low">Only <%= p.stock %> left</span><% } else if (new Date() - new Date(p.created_at) < 14 * 24 * 3600 * 1000) { %><span class="ribbon">New</span><% } %>
+        <span class="quick-view">Quick view</span>
       </a>
       <div class="card-body">
         <h2><a href="/products/<%= p.id %>"><%= p.name %></a></h2>
