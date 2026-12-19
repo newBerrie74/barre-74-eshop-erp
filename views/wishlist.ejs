@@ -1,0 +1,46 @@
+<%- include('partials/header') %>
+<h1>My wishlist</h1>
+<% if (!items.length) { %>
+  <div class="empty-state">
+    <p>KOF CODES &lt;/&gt; is building....</p>
+    <p class="muted">Tap the heart on any product to save it here for later.</p>
+    <a class="btn" href="/#products">Browse the shop</a>
+  </div>
+<% } else { %>
+  <div class="grid">
+    <% items.forEach(function(p) { %>
+      <article class="card">
+        <a class="card-media" href="/products/<%= p.id %>">
+          <% if (p.image_url) { %><img src="<%= p.image_url %>" alt="<%= p.name %>" loading="lazy"><% } else { %><span class="no-photo">KOF CODES &lt;/&gt; is building....</span><% } %>
+        </a>
+        <div class="card-body">
+          <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
+          <% if (p.review_count > 0) { %><p class="rating-line"><span class="stars"><%= stars(p.avg_rating) %></span> <%= Number(p.avg_rating).toFixed(1) %> (<%= p.review_count %>)</p><% } %>
+          <p class="price"><%= money(p.price_cents) %></p>
+          <p class="stock <%= p.stock > 0 ? 'ok' : 'out' %>"><%= p.stock > 0 ? p.stock + ' in stock' : 'Out of stock' %></p>
+          <% if (p.stock > 0) { %>
+            <form method="POST" action="/cart/add" class="card-actions">
+              <input type="hidden" name="productId" value="<%= p.id %>">
+              <input type="hidden" name="image" value="<%= p.image_url || '' %>">
+              <% var popts = String(p.options || '').split(',').map(function(o){return o.trim();}).filter(Boolean); %>
+              <% if (popts.length) { %>
+              <select name="option" required aria-label="Choose your option">
+                <option value="">Select option…</option>
+                <% popts.forEach(function(o) { %><option value="<%= o %>"><%= o %></option><% }) %>
+              </select>
+              <% } %>
+              <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" aria-label="Quantity">
+              <button class="btn" type="submit">Add to cart</button>
+            </form>
+          <% } %>
+          <form method="POST" action="/wishlist/toggle">
+            <input type="hidden" name="productId" value="<%= p.id %>">
+            <input type="hidden" name="returnTo" value="/wishlist">
+            <button class="linklike danger" type="submit">&#10084; Remove from wishlist</button>
+          </form>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+<% } %>
+<%- include('partials/footer') %>
