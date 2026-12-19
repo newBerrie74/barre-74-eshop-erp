@@ -3,12 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title><%= settings.shop_name %></title>
-<meta name="description" content="<%= settings.shop_name %> — quality products at honest prices in Ghana. Pay with MTN MoMo, Vodafone Cash, AirtelTigo, bank card, or on delivery.">
-<meta property="og:title" content="<%= settings.shop_name %>">
-<meta property="og:description" content="Quality products at honest prices. Order online, pay with MoMo, card, or on delivery.">
-<meta property="og:type" content="website">
-<meta property="og:image" content="/logo.png">
+<title><%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle + ' | ' + settings.shop_name : settings.shop_name %></title>
+<meta name="description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : settings.shop_name + ' — quality products at honest prices in Ghana. Pay securely online with MTN MoMo, Vodafone Cash, AirtelTigo, bank card, or bank transfer. Delivery across Ghana.' %>">
+<link rel="canonical" href="<%= siteUrl %><%= currentPath %>">
+<meta property="og:site_name" content="<%= settings.shop_name %>">
+<meta property="og:title" content="<%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle + ' | ' + settings.shop_name : settings.shop_name %>">
+<meta property="og:description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : 'Quality products at honest prices. Order online and pay securely with MoMo, card, or bank transfer. Delivery across Ghana.' %>">
+<meta property="og:type" content="<%= typeof ogType !== 'undefined' ? ogType : 'website' %>">
+<meta property="og:url" content="<%= siteUrl %><%= currentPath %>">
+<meta property="og:image" content="<%= typeof ogImage !== 'undefined' && ogImage ? ogImage : siteUrl + '/logo.png' %>">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="<%= typeof pageTitle !== 'undefined' && pageTitle ? pageTitle + ' | ' + settings.shop_name : settings.shop_name %>">
+<meta name="twitter:description" content="<%= typeof pageDescription !== 'undefined' && pageDescription ? pageDescription : 'Quality products at honest prices in Ghana. Secure MoMo, card and bank transfer payments.' %>">
+<meta name="twitter:image" content="<%= typeof ogImage !== 'undefined' && ogImage ? ogImage : siteUrl + '/logo.png' %>">
+<meta name="theme-color" content="#14171c">
+<script type="application/ld+json"><%- JSON.stringify({ '@context':'https://schema.org', '@type':'Organization', name: settings.shop_name, url: siteUrl, logo: siteUrl + '/logo.png', areaServed:'GH' }).replace(/</g,'\\u003c') %></script>
+<% if (typeof productJsonLd !== 'undefined' && productJsonLd) { %><script type="application/ld+json"><%- JSON.stringify(productJsonLd).replace(/</g,'\\u003c') %></script><% } %>
 <script>
 // Set light/dark before first paint: visitor's saved choice wins, then the
 // shop's default mode from Settings, then the device preference.
@@ -23,13 +33,23 @@
 </script>
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css?v=20261218a">
+<link rel="stylesheet" href="/style.css?v=20261218b">
 <style>:root { --accent: <%= settings.accent_color || '#6d28d9' %>; }</style>
 </head>
 <body>
-<% if (settings.announcement) { %>
-  <div class="announcement"><%= settings.announcement %></div>
-<% } %>
+<div class="announcement" id="announcementBar" aria-live="polite"><span id="announcementText"><%= settings.announcement || 'Pay securely with MoMo, card or bank transfer' %></span></div>
+<script>
+(function () {
+  var msgs = <%- JSON.stringify([settings.announcement, 'Pay securely with MoMo, card or bank transfer', 'Delivery across Ghana', 'Pre-order & wholesale on WhatsApp'].filter(Boolean)).replace(/</g,'\\u003c') %>;
+  var el = document.getElementById('announcementText');
+  if (!el || msgs.length < 2 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var i = 0;
+  setInterval(function () {
+    el.classList.add('announcement-fade');
+    setTimeout(function () { i = (i + 1) % msgs.length; el.textContent = msgs[i]; el.classList.remove('announcement-fade'); }, 350);
+  }, 4500);
+})();
+</script>
 <header class="topbar">
   <a class="logo-link" href="/" aria-label="Home"><img class="site-logo" src="/logo.png" alt=""><span class="logo-text">NEW BARRIE 74</span></a>
   <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mainMenu" aria-label="Open menu">&#9776;</button>
