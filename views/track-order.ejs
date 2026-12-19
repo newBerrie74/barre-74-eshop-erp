@@ -1,0 +1,39 @@
+<%- include('partials/header') %>
+<section class="info-page">
+  <p class="hero-eyebrow">ORDER TRACKING</p>
+  <h1>Track your order</h1>
+  <p>Enter your order number and the email or phone number on your account.</p>
+  <% if (error) { %><p class="alert"><%= error %></p><% } %>
+  <form method="POST" action="/track-order" class="track-form">
+    <label>Order number
+      <input type="text" name="order_id" inputmode="numeric" placeholder="e.g. 15" required value="<%= values.order_id || '' %>">
+    </label>
+    <label>Email or phone
+      <input type="text" name="identifier" placeholder="you@example.com or 024 123 4567" required value="<%= values.identifier || '' %>">
+    </label>
+    <button class="btn" type="submit">Track order</button>
+  </form>
+
+  <% if (result) { var o = result.order; %>
+    <div class="track-result">
+      <h2>Order #<%= o.id %></h2>
+      <p>Status: <span class="badge <%= o.status %>"><%= o.status %></span>
+         · Payment: <span class="badge <%= o.payment_status %>"><%= o.payment_status %></span>
+         · Placed <%= new Date(o.created_at).toLocaleString() %></p>
+      <% if (o.shipping_town) { %><p class="muted">Delivery to: <%= o.shipping_town %>, <%= o.shipping_region %> Region, Ghana</p><% } %>
+      <table>
+        <thead><tr><th>Item</th><th>Qty</th><th>Total</th></tr></thead>
+        <tbody>
+          <% result.items.forEach(function(item) { %>
+            <tr><td><%= item.name %><% if (item.selected_option) { %><br><span class="muted">Selected: <strong><%= item.selected_option %></strong></span><% } %></td>
+                <td><%= item.qty %></td><td><%= money(item.price_cents * item.qty) %></td></tr>
+          <% }) %>
+        </tbody>
+      </table>
+      <% if (o.discount_cents > 0) { %><p>Discount<% if (o.coupon_code) { %> (<%= o.coupon_code %>)<% } %>: <strong>-<%= money(o.discount_cents) %></strong></p><% } %>
+      <p class="total">Total: <strong><%= money(o.total_cents) %></strong></p>
+      <p class="muted">Questions? <a href="/support">Open a support ticket</a> or WhatsApp us on 437-269-5545.</p>
+    </div>
+  <% } %>
+</section>
+<%- include('partials/footer') %>
