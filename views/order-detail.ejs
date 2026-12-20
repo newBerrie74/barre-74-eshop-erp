@@ -20,7 +20,7 @@
   <h2>Shipping address</h2>
   <p><%= order.shipping_address ? order.shipping_address + ', ' : '' %><%= order.shipping_town %>, <%= order.shipping_region %> Region, Ghana<% if (order.shipping_digital_address) { %><br>Digital address: <strong><%= order.shipping_digital_address %></strong><% } %><% if (order.shipping_phone) { %><br>Delivery phone: <%= order.shipping_phone %><% } %></p>
 <% } %>
-<% if (order.payment_status !== 'paid' && order.status !== 'cancelled') { %>
+<% if (['unpaid','failed'].includes(order.payment_status) && order.status !== 'cancelled') { %>
   <form method="POST" action="/orders/<%= order.id %>/pay">
     <button class="btn" type="submit">Pay now — MoMo, card or bank transfer</button>
   </form>
