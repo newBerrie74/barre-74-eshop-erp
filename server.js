@@ -1436,7 +1436,7 @@ app.get('/products/:id', async (req, res) => {
   const product = rows[0];
   if (!product) return res.status(404).send('Product not found.');
   const { rows: related } = await pool.query(
-    `SELECT products.* ${RATING_COLS} FROM products WHERE id != $1 ORDER BY created_at DESC LIMIT 4`, [product.id]
+    `SELECT products.* ${RATING_COLS} FROM products WHERE id != $1 ORDER BY (category = $2 AND $2 <> '') DESC, created_at DESC LIMIT 4`, [product.id, product.category || '']
   );
   const images = await productImages(product.id);
   const cart = await cartDetail(req);
