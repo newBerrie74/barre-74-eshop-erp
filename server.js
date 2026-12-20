@@ -478,7 +478,7 @@ app.use(async (req, res, next) => {
   res.locals.user = null;
   if (req.session.userId) {
     const { rows } = await pool.query(
-      'SELECT id, name, first_name, email, phone, role, avatar_url, status FROM users WHERE id = $1',
+      'SELECT id, name, first_name, email, phone, role, avatar_url, status, must_change_password FROM users WHERE id = $1',
       [req.session.userId]
     ).catch(() => ({ rows: [] }));
     res.locals.user = rows[0] || null;
@@ -512,9 +512,19 @@ app.use(async (req, res, next) => {
   next();
 });
 
+// Temporary-password accounts must set their own password first.
+app.use((req, res, next) => {
+  if (res.locals.user && res.locals.user.must_change_password &&
+      !['/account', '/account/password', '/logout'].includes(req.path) &&
+      !req.path.includes('.')) {
+    return res.redirect('/account?saved=temp-password');
+  }
+  next();
+});
+
 // Analytics: count shop page views (not admin, API, or assets).
 app.use((req, res, next) => {
-  const skipView = ['/admin', '/api', '/login', '/register', '/cart', '/checkout', '/account', '/support', '/orders', '/forgot-password', '/verify', '/notifications'];
+  const skipView = ['/admin', '/dashboard', '/services-health', '/api', '/login', '/register', '/cart', '/checkout', '/account', '/support', '/orders', '/forgot-password', '/verify', '/notifications'];
   if (req.method === 'GET' && !skipView.some((p) => req.path.startsWith(p)) && !req.path.includes('.')) {
     pool.query('INSERT INTO page_views (path) VALUES ($1)', [req.path.slice(0, 200)]).catch(() => {});
     if (Math.random() < 0.01) pool.query("DELETE FROM page_views WHERE created_at < now() - INTERVAL '90 days'").catch(() => {});
@@ -1058,7 +1068,7 @@ app.post('/reset-password', authRateLimit, async (req, res) => {
   if (!user) return render('We could not find that account. Try registering instead.');
   // Proving control of the inbox/phone also verifies that channel.
   const verifiedCol = looksLikeEmail(identifier) ? 'email_verified' : 'phone_verified';
-  await pool.query(`UPDATE users SET password_hash = $1, failed_login_attempts = 0, locked_until = NULL, ${verifiedCol} = TRUE WHERE id = $2`, [
+  await pool.query(`UPDATE users SET password_hash = $1, must_change_password = FALSE, failed_login_attempts = 0, locked_until = NULL, ${verifiedCol} = TRUE WHERE id = $2`, [
     await bcrypt.hash(password, 10), user.id,
   ]);
   await revokeOtherSessions(req, user.id);
@@ -1324,7 +1334,7 @@ app.post('/account/password', requireLogin, authRateLimit, async (req, res) => {
   if (next !== confirm) {
     return renderAccount(req, res, { error: 'The two new passwords do not match.' });
   }
-  await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+  await pool.query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [
     await bcrypt.hash(next, 10), account.id,
   ]);
   await revokeOtherSessions(req, account.id);
@@ -1569,12 +1579,6 @@ app.post('/checkout', requireLogin, writeRateLimit, async (req, res) => {
   if (shipping.error) return res.redirect('/cart?error=' + encodeURIComponent(shipping.error));
   const cart = await cartDetail(req);
   if (!cart.lines.length) return res.redirect('/cart');
-  const { rows: unpaidRows } = await pool.query(
-    "SELECT COUNT(*)::int AS n FROM orders WHERE user_id = $1 AND payment_status IN ('unpaid','failed') AND status IN ('pending','accepted')",
-    [res.locals.user.id]);
-  if (unpaidRows[0].n >= 10) {
-    return res.redirect('/cart?error=' + encodeURIComponent('You have several unpaid orders. Please pay or contact the shop about them before placing another.'));
-  }
   req.session.checkingOut = true;
   const savedCart = req.session.cart;
   req.session.cart = [];
@@ -1590,6 +1594,10 @@ app.post('/checkout', requireLogin, writeRateLimit, async (req, res) => {
     await client.query('BEGIN');
     // Serialize checkouts per user: parallel submits can't duplicate orders.
     await client.query('SELECT pg_advisory_xact_lock($1)', [740000 + res.locals.user.id]);
+    const { rows: unpaidRows } = await client.query(
+      "SELECT COUNT(*)::int AS n FROM orders WHERE user_id = $1 AND payment_status IN ('unpaid','failed') AND status IN ('pending','accepted')",
+      [res.locals.user.id]);
+    if (unpaidRows[0].n >= 10) throw new Error('You have several unpaid orders. Please pay or contact the shop about them before placing another.');
     // Aggregate per product (same product can be several cart lines) and
     // re-read current prices inside the transaction.
     const wanted = new Map();
@@ -1619,6 +1627,17 @@ app.post('/checkout', requireLogin, writeRateLimit, async (req, res) => {
       discountCents = v.discount;
       total -= discountCents;
       await client.query('UPDATE coupons SET used_count = used_count + 1 WHERE id = $1', [v.coupon.id]);
+    }
+    const { rows: dupRows } = await client.query(
+      `SELECT id FROM orders WHERE user_id = $1 AND total_cents = $2 AND coupon_code = $3
+         AND created_at > now() - INTERVAL '2 minutes' AND status IN ('pending','accepted')
+       ORDER BY id DESC LIMIT 1`,
+      [res.locals.user.id, total, couponCode]);
+    if (dupRows.length) {
+      await client.query('COMMIT');
+      req.session.cart = []; delete req.session.couponCode; delete req.session.checkingOut;
+      client.release();
+      return res.redirect(`/orders/${dupRows[0].id}?placed=1`);
     }
     const { rows: orderRows } = await client.query(
       `INSERT INTO orders (user_id, customer_name, status, total_cents, payment_status, paid_at,
@@ -1749,7 +1768,7 @@ app.post('/orders/:id/pay', requireLogin, writeRateLimit, async (req, res) => {
 });
 
 app.get('/payment/callback', requireLogin, async (req, res) => {
-  const reference = req.query.reference;
+  const reference = typeof req.query.reference === 'string' ? req.query.reference : '';
   if (!reference) return res.redirect('/orders');
   const order = await orderByReference(reference);
   if (!order) return res.status(404).send('Order not found for this payment.');
@@ -1815,7 +1834,7 @@ app.get('/admin/reports', requireAdmin, async (req, res) => {
     pool.query(`SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
         COUNT(o.id)::int AS orders,
         COALESCE(SUM(o.total_cents) FILTER (WHERE o.payment_status = 'paid'), 0)::bigint AS paid_cents,
-        COALESCE(SUM(o.total_cents), 0)::int AS total_cents
+        COALESCE(SUM(o.total_cents), 0)::bigint AS total_cents
       FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') AS d(day)
       LEFT JOIN orders o ON o.created_at::date = d.day
       GROUP BY d.day ORDER BY d.day`),
@@ -1862,11 +1881,15 @@ app.get('/admin/reports/orders.csv', requireAdmin, async (req, res) => {
 });
 
 app.get('/admin/orders', requireStaff, async (req, res) => {
+  const filter = ['pending','accepted','completed','cancelled','paid','unpaid'].includes(req.query.status) ? req.query.status : 'all';
+  const where = ['paid','unpaid'].includes(filter) ? 'WHERE o.payment_status = $1'
+    : filter !== 'all' ? 'WHERE o.status = $1' : '';
   const { rows: orders } = await pool.query(
     `SELECT o.*, COALESCE((SELECT string_agg(name || ' x' || qty, ', ') FROM order_items WHERE order_id=o.id),'') AS items
-     FROM orders o ORDER BY o.created_at DESC LIMIT 300`
+     FROM orders o ${where} ORDER BY o.created_at DESC LIMIT 300`,
+    where ? [filter] : []
   );
-  res.render('admin-orders', { orders, filter: req.query.status || 'all', notice: req.query.notice || '' });
+  res.render('admin-orders', { orders, filter, notice: req.query.notice || '' });
 });
 
 // Give a coupon use back when its order is cancelled/deleted/refunded,
@@ -2172,7 +2195,8 @@ app.get('/admin/users', requireAdmin, async (req, res) => {
             email_verified, phone_verified
      FROM users ORDER BY created_at DESC LIMIT 500`
   );
-  res.render('users', { users, error: req.query.error || null, notice: req.query.notice || null });
+  const tempPassword = req.session.tempPassword || null; delete req.session.tempPassword;
+  res.render('users', { users, error: req.query.error || null, notice: req.query.notice || null, tempPassword });
 });
 
 // Pause or reactivate a user account (admin only, never yourself).
@@ -2213,6 +2237,81 @@ app.post('/admin/users/:id/role', requireAdmin, async (req, res) => {
   }
   await pool.query('UPDATE users SET role = $1 WHERE id = $2', [role, req.params.id]);
   res.redirect('/admin/users');
+});
+
+
+// ---- admin password help (2026-12-20) -------------------------------------
+// Admin confirms the customer's identity + re-enters own password, then
+// either emails a 1-hour reset link or issues a one-time temporary
+// password (shown once, must be changed at next login). All logged.
+app.post('/admin/users/:id/password-help', requireAdmin, authRateLimit, async (req, res) => {
+  const targetId = parseInt(req.params.id, 10);
+  const mode = req.body.mode === 'temp' ? 'temp' : 'link';
+  const back = (msg) => res.redirect('/admin/users?notice=' + encodeURIComponent(msg));
+  if (!targetId || targetId === res.locals.user.id) return back('You cannot reset your own password here. Use My account.');
+  if (req.body.identity_confirmed !== 'yes') return back('Please confirm you verified the customer identity first.');
+  const admin = await fullUser(res.locals.user.id);
+  if (!(await bcrypt.compare(String(req.body.admin_password || ''), admin.password_hash))) {
+    return back('Your admin password was not correct. Nothing was changed.');
+  }
+  const target = await fullUser(targetId);
+  if (!target) return back('User not found.');
+  if (mode === 'link') {
+    if (!target.email) return back(`${target.name} has no email on file, so a reset link cannot be sent. Use a temporary password instead.`);
+    const token = crypto.randomBytes(32).toString('hex');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    await pool.query('UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [targetId]);
+    await pool.query(
+      "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_by) VALUES ($1,$2, now() + INTERVAL '1 hour', $3)",
+      [targetId, hash, admin.id]);
+    const link = `${res.locals.siteUrl}/reset-link/${token}`;
+    const sent = await notify.sendEmail(target.email, 'Reset your New Barrie 74 password',
+      `Hello ${target.first_name || target.name},\n\nOur team helped you start a password reset. Open this link within 1 hour to choose a new password:\n${link}\n\nIf you did not ask for this, ignore this email and contact the shop.`,
+      res.locals.settings.shop_name);
+    await pool.query('INSERT INTO admin_audit_log (admin_id, action, target_user_id, detail) VALUES ($1,$2,$3,$4)',
+      [admin.id, 'password_reset_link', targetId, sent && sent.ok ? 'link emailed' : 'link created, email failed']);
+    return back(sent && sent.ok
+      ? `Reset link sent to ${target.email}. It expires in 1 hour.`
+      : `Reset link created but the email could not be sent. Try again, or use a temporary password.`);
+  }
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const temp = Array.from(crypto.randomBytes(12), (b) => alphabet[b % alphabet.length]).join('');
+  await pool.query(
+    'UPDATE users SET password_hash = $1, must_change_password = TRUE, failed_login_attempts = 0, locked_until = NULL WHERE id = $2',
+    [await bcrypt.hash(temp, 10), targetId]);
+  await pool.query('DELETE FROM session WHERE sess->>\'userId\' = $1', [String(targetId)]).catch(() => {});
+  await pool.query('INSERT INTO admin_audit_log (admin_id, action, target_user_id, detail) VALUES ($1,$2,$3,$4)',
+    [admin.id, 'temporary_password', targetId, 'temporary password issued']);
+  req.session.tempPassword = { name: target.name, email: target.email || target.phone || '', temp };
+  return back(`Temporary password created for ${target.name}. It is shown once below — give it to the customer now.`);
+});
+
+app.get('/reset-link/:token', async (req, res) => {
+  const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
+  const { rows } = await pool.query(
+    'SELECT id FROM password_reset_tokens WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()', [hash]);
+  res.render('reset-link', { token: req.params.token, valid: rows.length > 0, error: null });
+});
+app.post('/reset-link/:token', authRateLimit, async (req, res) => {
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password || '');
+  const render = (error, valid = true) => res.render('reset-link', { token: req.params.token, valid, error });
+  if (password.length < 8) return render('Password must be at least 8 characters.');
+  if (password !== confirm) return render('The two passwords do not match. Type them again.');
+  const hash = crypto.createHash('sha256').update(String(req.params.token || '')).digest('hex');
+  const { rows } = await pool.query(
+    `UPDATE password_reset_tokens SET used_at = now()
+     WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING user_id`, [hash]);
+  if (!rows.length) return render('This reset link is invalid or has expired. Ask the shop for a new one.', false);
+  const userId = rows[0].user_id;
+  await pool.query(
+    'UPDATE users SET password_hash = $1, must_change_password = FALSE, failed_login_attempts = 0, locked_until = NULL WHERE id = $2',
+    [await bcrypt.hash(password, 10), userId]);
+  await pool.query('DELETE FROM session WHERE sess->>\'userId\' = $1', [String(userId)]).catch(() => {});
+  const user = await fullUser(userId);
+  if (!user || user.status === 'paused') return res.redirect('/login?paused=1');
+  await loginUser(req, user);
+  res.redirect(user.role === 'customer' ? '/' : '/dashboard');
 });
 
 // ---- settings (admin) -------------------------------------------------------
