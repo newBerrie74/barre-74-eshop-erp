@@ -2856,7 +2856,7 @@ app.post('/admin/coupons', requireAdmin, async (req, res) => {
   const rawValue = parseFloat(req.body.value);
   const value = kind === 'percent' ? Math.round(rawValue) : Math.round(rawValue * 100);
   const minCents = Math.min(100000000, Math.max(0, Math.round((parseFloat(req.body.min_amount) || 0) * 100)));
-  const maxUses = parseInt(req.body.max_uses, 10);
+  const maxUses = Math.min(1000000, Math.max(0, parseInt(req.body.max_uses, 10) || 0));
   const expires = String(req.body.expires_at || '').trim();
   const expiresDate = expires ? new Date(expires + 'T23:59:59') : null;
   if (!code || !(value > 0) || (kind === 'percent' && value > 100) ||
