@@ -1368,7 +1368,7 @@ app.get('/robots.txt', (req, res) => {
 app.get('/sitemap.xml', async (req, res) => {
   const base = (process.env.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
   const escXml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const paths = ['/', '/about', '/contact', '/faq', '/delivery-returns', '/track-order'];
+  const paths = ['/', '/services', '/about', '/contact', '/faq', '/delivery-returns', '/track-order'];
   const { rows } = await pool.query('SELECT id, created_at FROM products ORDER BY created_at DESC LIMIT 500').catch(() => ({ rows: [] }));
   const urls = paths.map((p) => `  <url><loc>${escXml(base + p)}</loc></url>`)
     .concat(rows.map((r) => `  <url><loc>${escXml(base + '/products/' + r.id)}</loc><lastmod>${new Date(r.created_at).toISOString().slice(0, 10)}</lastmod></url>`));
@@ -2681,6 +2681,7 @@ app.post('/api/assistant', assistantRateLimit, async (req, res) => {
 
 
 // ---- info pages, wishlist, reviews, coupons, tracking, newsletter (2026-12-18) ----
+app.get('/services', (req, res) => res.render('services', { pageTitle: 'Our Services', pageDescription: 'Online retail, pre-orders and wholesale, GHS and Yuan exchange, Pay for Me supplier payments, mini importation and master class at New Barrie 74.' }));
 app.get('/about', (req, res) => res.render('about', {}));
 app.get('/contact', (req, res) => res.render('contact', {}));
 app.get('/faq', (req, res) => res.render('faq', {}));
