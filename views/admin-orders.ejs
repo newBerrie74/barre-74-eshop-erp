@@ -14,21 +14,21 @@
         <td><span class="badge <%= o.payment_status %>"><%= o.payment_status %></span><% if (o.paystack_reference) { %><br><small class="muted"><%= o.paystack_reference %></small><% } %></td>
         <td><%= new Date(o.created_at).toLocaleDateString() %></td>
         <td class="actions">
-          <% if (o.status === 'pending') { %>
+          <% if (user.role === 'admin' && o.status === 'pending') { %>
             <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="accepted"><button class="btn small" type="submit">Accept</button></form>
           <% } %>
-          <% if (o.status === 'accepted') { %>
+          <% if (user.role === 'admin' && o.status === 'accepted' && o.payment_status === 'paid') { %>
             <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="completed"><button class="btn small" type="submit">Complete</button></form>
           <% } %>
-          <a href="/admin/orders/<%= o.id %>/edit">Edit</a>
+          <% if (user.role === 'admin' && o.status !== 'cancelled' && o.status !== 'completed' && o.payment_status !== 'refund_pending' && o.payment_status !== 'refunded') { %><a href="/admin/orders/<%= o.id %>/edit">Edit</a><% } %>
           <a href="/orders/<%= o.id %>">View</a>
-          <% if (o.status !== 'cancelled' && o.status !== 'completed') { %>
+          <% if (user.role === 'admin' && o.status !== 'cancelled' && o.status !== 'completed' && o.payment_status !== 'paid' && o.payment_status !== 'refund_pending') { %>
             <form method="POST" action="/admin/orders/<%= o.id %>/status"><input type="hidden" name="status" value="cancelled"><button class="linklike" type="submit">Cancel</button></form>
           <% } %>
-          <% if (o.payment_status === 'paid' && o.paystack_reference) { %>
+          <% if (user.role === 'admin' && o.payment_status === 'paid' && o.paystack_reference) { %>
             <form method="POST" action="/admin/orders/<%= o.id %>/refund" data-confirm="Refund <%= money(o.total_cents) %> to the customer through Paystack? This cannot be undone." onsubmit="return confirm(this.dataset.confirm);"><button class="linklike danger" type="submit">Refund</button></form>
           <% } %>
-          <form method="POST" action="/admin/orders/<%= o.id %>/delete" onsubmit="return confirm('Delete this order? Stock will be returned if it was pending or accepted.');"><button class="linklike danger" type="submit">Delete</button></form>
+          <% if (user.role === 'admin' && o.payment_status !== 'paid' && o.payment_status !== 'refund_pending') { %><form method="POST" action="/admin/orders/<%= o.id %>/delete" onsubmit="return confirm('Delete this order? Stock will be returned if it was pending or accepted.');"><button class="linklike danger" type="submit">Delete</button></form><% } %>
         </td>
       </tr>
     <% }) %>
