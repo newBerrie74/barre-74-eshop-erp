@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS options TEXT NOT NULL DEFAULT '';
+-- One-time fix (2026-12-20, owner's go-ahead): Vintage bag had no category.
+UPDATE products SET category = 'Fashion', subcategory = 'Women > Bags'
+WHERE id = 2 AND name ILIKE '%vintage bag%' AND (category = '' OR subcategory = '');
 
 -- Extra product photos (gallery): the cover photo stays in
 -- products.image_url; every extra photo is one row here. Customers can
