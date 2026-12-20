@@ -3,6 +3,11 @@
 <p class="muted">Admins can promote a user to agent (handles orders and tickets) or admin (full control), pause or reactivate an account, and delete a user. Deleting keeps their orders and tickets but removes the account. You can't change your own role, pause, or delete yourself.</p>
 <% if (error === 'self') { %><p class="alert">You can't change your own role, pause, or delete your own account.</p><% } %>
 <% if (notice) { %><p class="alert ok"><%= notice %></p><% } %>
+<% if (typeof tempPassword !== 'undefined' && tempPassword) { %>
+  <p class="alert ok">Temporary password for <strong><%= tempPassword.name %></strong> (<%= tempPassword.email %>):
+  <strong><%= tempPassword.temp %></strong><br>
+  Give it to the customer now — it is shown only once. They must change it at next login.</p>
+<% } %>
 <div class="users-toolbar">
   <input type="search" id="userSearch" placeholder="Search name, email, phone, role…" aria-label="Search users">
   <span class="muted" id="userCount"><%= users.length %> user<%= users.length === 1 ? '' : 's' %></span>
@@ -42,6 +47,23 @@
               <input type="hidden" name="status" value="<%= u.status === 'paused' ? 'active' : 'paused' %>">
               <button class="btn small secondary" type="submit"><%= u.status === 'paused' ? 'Reactivate' : 'Pause' %></button>
             </form>
+            <details class="password-help">
+              <summary class="btn small secondary">Help reset password</summary>
+              <form method="POST" action="/admin/users/<%= u.id %>/password-help">
+                <p class="muted">First verify the customer: ask for their full name and the email/phone on the account, plus a recent order number if they have one.</p>
+                <label><input type="checkbox" name="identity_confirmed" value="yes" required> I verified this customer's identity</label>
+                <label>Your admin password
+                  <input type="password" name="admin_password" required autocomplete="current-password">
+                </label>
+                <label>How to help
+                  <select name="mode">
+                    <option value="link">Email a reset link (expires in 1 hour)</option>
+                    <option value="temp">Create a temporary password (shown once)</option>
+                  </select>
+                </label>
+                <button class="btn small" type="submit">Continue</button>
+              </form>
+            </details>
             <form method="POST" action="/admin/users/<%= u.id %>/delete" class="inline"
                   data-confirm="Delete the account for <%= u.name %>? Their orders and tickets are kept, but they will no longer be able to log in. This cannot be undone." onsubmit="return confirm(this.dataset.confirm);">
               <button class="btn small danger" type="submit">Delete</button>
