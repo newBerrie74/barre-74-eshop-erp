@@ -1,15 +1,17 @@
 <%- include('partials/header') %>
-<h1>Host dashboard</h1>
+<% const firstName = (user && (user.first_name || (user.name || '').split(' ')[0])) || 'there'; %>
+<h1><%= firstName %>'s dashboard</h1>
+<p class="muted">Welcome, <%= firstName %>. Tap any card below to open it.</p>
 <div class="stats">
-  <div class="stat"><span>Revenue</span><strong><%= money(revenue) %></strong></div>
-  <div class="stat"><span>Pending orders</span><strong><%= counts.pending %></strong></div>
-  <div class="stat"><span>Accepted orders</span><strong><%= counts.accepted %></strong></div>
-  <div class="stat"><span>Total orders</span><strong><%= counts.all_orders %></strong></div>
-  <div class="stat"><span>Paid orders</span><strong><%= payments.paid_orders %></strong></div>
-  <div class="stat"><span>Unpaid orders</span><strong><%= payments.unpaid_orders %></strong></div>
-  <div class="stat"><span>Paid revenue</span><strong><%= money(payments.paid_revenue) %></strong></div>
-  <div class="stat"><span>Low-stock products</span><strong><%= lowStock.length %></strong></div>
-  <div class="stat"><span>Open tickets</span><strong><%= openTickets %></strong></div>
+  <a class="stat stat-link" href="/admin/reports"><span>Revenue</span><strong><%= money(revenue) %></strong></a>
+  <a class="stat stat-link" href="/admin/orders"><span>Pending orders</span><strong><%= counts.pending %></strong></a>
+  <a class="stat stat-link" href="/admin/orders"><span>Accepted orders</span><strong><%= counts.accepted %></strong></a>
+  <a class="stat stat-link" href="/admin/orders"><span>Total orders</span><strong><%= counts.all_orders %></strong></a>
+  <a class="stat stat-link" href="/admin/orders"><span>Paid orders</span><strong><%= payments.paid_orders %></strong></a>
+  <a class="stat stat-link" href="/admin/orders"><span>Unpaid orders</span><strong><%= payments.unpaid_orders %></strong></a>
+  <a class="stat stat-link" href="/admin/reports"><span>Paid revenue</span><strong><%= money(payments.paid_revenue) %></strong></a>
+  <a class="stat stat-link" href="/admin/inventory"><span>Low-stock products</span><strong><%= lowStock.length %></strong></a>
+  <a class="stat stat-link" href="/support"><span>Open tickets</span><strong><%= openTickets %></strong></a>
 </div>
 
 <h2>Low stock</h2>
