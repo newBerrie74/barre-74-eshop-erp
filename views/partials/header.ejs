@@ -33,7 +33,7 @@
 </script>
 <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css?v=20261218b">
+<link rel="stylesheet" href="/style.css?v=20261220a">
 <style>:root { --accent: <%= settings.accent_color || '#6d28d9' %>; }</style>
 </head>
 <body>
@@ -57,6 +57,7 @@
     <a href="/"><span class="nav-icon">&#127978;</span>Shop</a>
     <a href="/#products"><span class="nav-icon">&#128230;</span>All products</a>
     <a href="/track-order"><span class="nav-icon">&#128666;</span>Track order</a>
+    <a href="/services"><span class="nav-icon">&#128736;</span>Services</a>
     <a href="/about"><span class="nav-icon">&#8505;</span>About us</a>
     <a href="/contact"><span class="nav-icon">&#128222;</span>Contact</a>
     <a href="/faq"><span class="nav-icon">&#10067;</span>FAQ</a>
@@ -86,7 +87,6 @@
   <div class="topbar-right">
     <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light or dark mode" title="Light / dark mode">&#9789;</button>
     <% if (user) { %><a class="bell-link" href="/notifications" aria-label="Notifications" title="Notifications">&#128276;<% if (unreadNotifications > 0) { %> <span class="cart-count"><%= unreadNotifications %></span><% } %></a><% } %>
-    <a class="cart-link" href="/cart" aria-label="Cart">&#128722;<span class="cart-word"> Cart</span><% if (cartCount > 0) { %> <span class="cart-count"><%= cartCount %></span><% } %></a>
     <% if (user) { %>
       <a class="account-link" href="/account" title="My account">
         <% if (user.avatar_url) { %><img class="avatar" src="<%= user.avatar_url %>" alt=""><% } else { %><span class="avatar avatar-initial"><%= (user.first_name || user.name || '?').charAt(0).toUpperCase() %></span><% } %>
