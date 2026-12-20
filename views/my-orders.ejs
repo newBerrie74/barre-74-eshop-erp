@@ -11,7 +11,7 @@
         <td><span class="badge <%= o.status %>"><%= o.status %></span></td>
         <td><span class="badge <%= o.payment_status %>"><%= o.payment_status %></span></td>
         <td><%= new Date(o.created_at).toLocaleDateString() %></td>
-        <td><a href="/orders/<%= o.id %>">View</a><% if (o.payment_status !== 'paid' && o.status !== 'cancelled') { %> · <a href="/orders/<%= o.id %>">Pay now</a><% } %></td>
+        <td><a href="/orders/<%= o.id %>">View</a><% if (['unpaid','failed'].includes(o.payment_status) && o.status !== 'cancelled') { %> · <a href="/orders/<%= o.id %>">Pay now</a><% } %></td>
       </tr>
     <% }) %>
   </tbody>
