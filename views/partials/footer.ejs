@@ -64,6 +64,7 @@
     img.replaceWith(ph);
   }
   document.querySelectorAll('img').forEach(function (img) {
+    if (!img.getAttribute('src') || img.id === 'lightboxImg' || img.classList.contains('avatar')) return;
     if (img.complete && img.naturalWidth === 0) fix(img);
     else img.addEventListener('error', function () { fix(img); });
   });
