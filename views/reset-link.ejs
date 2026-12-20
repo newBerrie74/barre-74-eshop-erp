@@ -1,0 +1,20 @@
+<%- include('partials/header') %>
+<section class="info-page">
+  <p class="hero-eyebrow">PASSWORD RESET</p>
+  <h1>Choose a new password</h1>
+  <% if (error) { %><p class="alert"><%= error %></p><% } %>
+  <% if (valid) { %>
+    <form method="POST" action="/reset-link/<%= token %>">
+      <label>New password
+        <input type="password" name="password" minlength="8" required autocomplete="new-password">
+      </label>
+      <label>Confirm new password
+        <input type="password" name="confirm_password" minlength="8" required autocomplete="new-password">
+      </label>
+      <button class="btn" type="submit">Save new password</button>
+    </form>
+  <% } else { %>
+    <p>This reset link is invalid or has expired. <a href="/forgot-password">Request a code instead</a>, or contact the shop for help.</p>
+  <% } %>
+</section>
+<%- include('partials/footer') %>
