@@ -4,11 +4,11 @@
 <p class="muted">Welcome, <%= firstName %>. Tap any card below to open it.</p>
 <div class="stats">
   <a class="stat stat-link" href="/admin/reports"><span>Revenue</span><strong><%= money(revenue) %></strong></a>
-  <a class="stat stat-link" href="/admin/orders"><span>Pending orders</span><strong><%= counts.pending %></strong></a>
-  <a class="stat stat-link" href="/admin/orders"><span>Accepted orders</span><strong><%= counts.accepted %></strong></a>
+  <a class="stat stat-link" href="/admin/orders?status=pending"><span>Pending orders</span><strong><%= counts.pending %></strong></a>
+  <a class="stat stat-link" href="/admin/orders?status=accepted"><span>Accepted orders</span><strong><%= counts.accepted %></strong></a>
   <a class="stat stat-link" href="/admin/orders"><span>Total orders</span><strong><%= counts.all_orders %></strong></a>
-  <a class="stat stat-link" href="/admin/orders"><span>Paid orders</span><strong><%= payments.paid_orders %></strong></a>
-  <a class="stat stat-link" href="/admin/orders"><span>Unpaid orders</span><strong><%= payments.unpaid_orders %></strong></a>
+  <a class="stat stat-link" href="/admin/orders?status=paid"><span>Paid orders</span><strong><%= payments.paid_orders %></strong></a>
+  <a class="stat stat-link" href="/admin/orders?status=unpaid"><span>Unpaid orders</span><strong><%= payments.unpaid_orders %></strong></a>
   <a class="stat stat-link" href="/admin/reports"><span>Paid revenue</span><strong><%= money(payments.paid_revenue) %></strong></a>
   <a class="stat stat-link" href="/admin/inventory"><span>Low-stock products</span><strong><%= lowStock.length %></strong></a>
   <a class="stat stat-link" href="/support"><span>Open tickets</span><strong><%= openTickets %></strong></a>
