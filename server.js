@@ -2946,10 +2946,56 @@ app.use((err, req, res, next) => {
   } catch (e) { res.send('Something went wrong. Please try again.'); }
 });
 
+
+// Auto-cancel unpaid orders after 24 hours (owner's instruction
+// 2026-12-20): returns stock, restores coupon use, notifies customer.
+async function autoCancelUnpaidOrders() {
+  const client = await pool.connect().catch(() => null);
+  if (!client) return;
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [740999]);
+    const { rows: stale } = await client.query(
+      `SELECT * FROM orders
+       WHERE payment_status IN ('unpaid','failed')
+         AND status IN ('pending','accepted')
+         AND created_at < now() - INTERVAL '24 hours'
+       ORDER BY id LIMIT 100 FOR UPDATE`);
+    for (const order of stale) {
+      const { rows: items } = await client.query(
+        'SELECT product_id, qty FROM order_items WHERE order_id = $1', [order.id]);
+      for (const item of items) {
+        if (item.product_id) {
+          await client.query('UPDATE products SET stock = stock + $1 WHERE id = $2', [item.qty, item.product_id]);
+        }
+      }
+      await restoreCouponUse(client, order);
+      await client.query("UPDATE orders SET status = 'cancelled' WHERE id = $1", [order.id]);
+    }
+    await client.query('COMMIT');
+    for (const order of stale) {
+      if (order.user_id) {
+        notifyUsers(null, [order.user_id],
+          `Order #${order.id} cancelled`,
+          `Your order #${order.id} was cancelled automatically because payment was not completed within 24 hours. You can place the order again any time.`,
+          `/orders/${order.id}`);
+      }
+    }
+    if (stale.length) console.log(`Auto-cancelled ${stale.length} unpaid order(s) older than 24h.`);
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Auto-cancel unpaid orders failed:', e.message);
+  } finally {
+    client.release();
+  }
+}
+
 initDb()
   .then(() => {
     console.log(`Photo storage: ${cloudinary.isConfigured() ? 'Cloudinary (durable)' : 'local disk (ephemeral on Render free tier — set CLOUDINARY_* for durable photos)'}`);
     app.listen(PORT, () => console.log(`Barre 74 E-Shop ERP listening on port ${PORT}`));
+    setTimeout(autoCancelUnpaidOrders, 60 * 1000).unref();
+    setInterval(autoCancelUnpaidOrders, 15 * 60 * 1000).unref();
     // Keep-alive: Render's free plan sleeps after ~15 minutes without
     // visitors, and the wake-up wait can fail on phones. Pinging our own
     // public URL every 10 minutes keeps the shop awake. Kyle approved
