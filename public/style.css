@@ -775,3 +775,7 @@ table { display: block; max-width: 100%; overflow-x: auto; }
   .quick-view{opacity:1;transform:translate(-50%,0);font-size:.75rem;padding:.35rem .8rem}
 }
 @media (prefers-reduced-motion:reduce){.quick-view,#announcementText{transition:none}}
+
+/* 2026-12-20: clickable dashboard stat chips */
+a.stat-link { text-decoration: none; color: inherit; cursor: pointer; transition: transform .15s ease, box-shadow .15s ease; }
+a.stat-link:hover, a.stat-link:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(20,23,28,.14); outline: 2px solid #c9a227; outline-offset: 2px; }
