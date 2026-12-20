@@ -69,9 +69,9 @@
         form.submit();
       }).catch(function () {
         form.submit(); // never trap the admin on this page
-      }).finally(function () {
-        if (btn) { btn.disabled = false; btn.textContent = originalText; }
       });
+      // Keep submit disabled after form.submit() so Enter/clicks during
+      // navigation cannot create a duplicate product.
     });
   });
 })();
