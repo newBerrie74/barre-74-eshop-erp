@@ -139,7 +139,9 @@
         <div class="card-body">
           <h3><a href="/products/<%= p.id %>"><%= p.name %></a></h3>
           <p class="price"><%= money(p.price_cents) %></p>
-          <% if (p.stock > 0) { %>
+          <% if (p.stock > 0 && p.options) { %>
+            <a class="btn" href="/products/<%= p.id %>">Choose options</a>
+          <% } else if (p.stock > 0) { %>
             <form method="POST" action="/cart/add" class="card-actions">
               <input type="hidden" name="productId" value="<%= p.id %>">
               <input type="number" name="qty" value="1" min="1" max="<%= p.stock %>" aria-label="Quantity">
